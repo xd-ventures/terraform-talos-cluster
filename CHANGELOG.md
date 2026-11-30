@@ -10,6 +10,7 @@ per release (never by direct push).
 ## [Unreleased]
 
 ### Added
+- OVH dedicated-server adapter with node-scoped reinstall triggers and config-drive delivery.
 - Repository scaffold (#321, ADR-0016): layout (root composition module,
   `modules/talos-core`, `modules/node-ovh-baremetal`,
   `modules/node-ovh-publiccloud`, examples, tests), pre-commit quality gates
