@@ -54,7 +54,11 @@ Submodules are individually addressable:
   flag-gated alternatives.
 
 The way into the Tier 1 matrix is contributing your configuration as a blessed
-example. Full policy lands as TESTING.md / SUPPORT.md (#327).
+example. See the [testing policy](TESTING.md) and [support tiers](SUPPORT.md).
+
+## Cross-provider deployment costs
+
+Estimate the monthly outbound bytes per source billing pool before choosing replica placement. Include storage rebuilds, etcd replication, registry pulls and observability exports. Compare node savings with projected overage and alert at 80% of the included allowance or earlier if projected spend exceeds those savings. The consumer maintains the provider references, measurement protocol and worked example. [Cross-provider cost model](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/460)
 
 ## Usage
 

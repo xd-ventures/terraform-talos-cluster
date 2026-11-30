@@ -9,6 +9,8 @@ per release (never by direct push).
 
 ## [Unreleased]
 
+- Add the OVH Public Cloud node adapter and versioned Glance image preparation.
+
 ### Added
 - Talos core for per-node identity, role-specific config, firewall rules and staged image upgrades.
 - OVH dedicated-server adapter with node-scoped reinstall triggers and config-drive delivery.
