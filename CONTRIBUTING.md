@@ -39,8 +39,8 @@ Sign-off (`git commit -s`) is appreciated.
 
 ## Testing & support tiers
 
-e2e coverage is guaranteed for the configurations in `examples/` (Tier 1,
-run on hourly-billable OVH Public Cloud). Other combinations are
+The [support matrix](SUPPORT.md) lists the blessed examples that receive
+paid end-to-end coverage on OVH Public Cloud. Other combinations are
 contract-tested and community-supported. **The way into the Tier 1 matrix is
 contributing your configuration as a blessed example.** Paid e2e runs are
 maintainer-triggered only — PRs from forks never execute cloud credentials.
