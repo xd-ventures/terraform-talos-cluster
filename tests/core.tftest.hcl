@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+mock_provider "talos" {}
+mock_provider "tailscale" {
+  mock_data "tailscale_device" {
+    defaults = { addresses = ["100.64.0.5"] }
+  }
+}
+
+variables {
+  cluster_name     = "example"
+  cluster_endpoint = "https://api.example.test:6443"
+  bootstrap_node   = "cp"
+  talos_version    = "v1.13.5"
+  nodes = {
+    cp     = { hostname = "example-cp", role = "controlplane", node_class = "vm" }
+    worker = { hostname = "example-worker", role = "worker", node_class = "vm" }
+  }
+  public_ips          = { cp = "192.0.2.1", worker = "192.0.2.2" }
+  provisioned_handles = { cp = "ready-cp", worker = "ready-worker" }
+  replace_trigger_ids = { cp = "gen-cp", worker = "gen-worker" }
+}
+
+run "default_roles" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  assert {
+    condition     = data.talos_machine_configuration.node["worker"].machine_type == "worker" && !can(yamldecode(data.talos_machine_configuration.node["worker"].config_patches[1]).cluster.inlineManifests)
+    error_message = "Workers must omit the control-plane manifests."
+  }
+  assert {
+    condition     = !can(yamldecode(data.talos_machine_configuration.node["cp"].config_patches[1]).cluster.etcd) && !can(yamldecode(data.talos_machine_configuration.node["cp"].config_patches[1]).machine.kubelet.nodeIP)
+    error_message = "Default rendering must omit etcd and kubelet pinning."
+  }
+}
+
+run "tailnet_mesh" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables {
+    nodes = {
+      cp     = { hostname = "example-cp", tailscale_hostname = "example-cp", role = "controlplane", node_class = "vm" }
+      worker = { hostname = "example-worker", tailscale_hostname = "example-worker", role = "worker", node_class = "vm" }
+    }
+    tailscale_tailnet             = "example"
+    enable_firewall               = true
+    fabric                        = "tailscale"
+    node_cidrs                    = { controlplane = ["100.64.0.1/32"], worker = ["100.64.0.2/32"] }
+    etcd_advertised_subnets       = ["100.64.0.0/10"]
+    etcd_listen_subnets           = ["100.64.0.0/10"]
+    etcd_extra_args               = { "heartbeat-interval" = "150", "election-timeout" = "1500" }
+    kubelet_node_ip_valid_subnets = ["100.64.0.0/10"]
+    cluster_id                    = 42
+  }
+  assert {
+    condition     = !anytrue([for p in local.firewall_patches["worker"] : try(yamldecode(p).name == "etcd", false)]) && [for p in local.firewall_patches["controlplane"] : yamldecode(p).ingress if try(yamldecode(p).name == "etcd", false)][0][1].subnet == "100.64.0.1/32"
+    error_message = "Etcd mesh ingress must be limited to control-plane source prefixes and destinations."
+  }
+  assert {
+    condition     = alltrue([for flag in ["MTU=1230", "bpf.hostLegacyRouting=true", "bpf.masquerade=false", "cluster.id=42"] : strcontains(local.manifests[0].contents, "--set ${flag}")])
+    error_message = "The opt-in Tailscale fabric must set the Cilium MTU, cluster ID and host routing profile."
+  }
+  assert {
+    condition     = local.etcd.advertisedSubnets == tolist(var.etcd_advertised_subnets) && local.etcd.listenSubnets == tolist(var.etcd_listen_subnets) && local.etcd.extraArgs == tomap(var.etcd_extra_args)
+    error_message = "Every control plane must consume the same etcd pinning and timing settings."
+  }
+}
+
+run "reject_worker_seed" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables { bootstrap_node = "worker" }
+  expect_failures = [talos_machine_bootstrap.seed]
+}
