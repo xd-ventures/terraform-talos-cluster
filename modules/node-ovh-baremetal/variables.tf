@@ -79,4 +79,8 @@ variable "zone" {
   description = "Optional provider-qualified site used for topology.kubernetes.io/zone, for example ovh-gra."
   type        = string
   default     = null
+  validation {
+    condition     = var.zone == null ? true : can(regex("^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$", var.zone))
+    error_message = "Use a lowercase Kubernetes label value of up to 63 characters."
+  }
 }

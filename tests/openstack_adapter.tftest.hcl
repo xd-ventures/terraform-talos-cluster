@@ -36,6 +36,11 @@ run "private_underlay" {
   variables {
     fabric               = "private"
     private_network_cidr = "172.20.1.0/24"
+    zone                 = "ovh-gra"
+  }
+  assert {
+    condition     = alltrue([for k in ["a", "b"] : output.topology_labels[k]["topology.kubernetes.io/zone"] == "ovh-gra"])
+    error_message = "Every node in a regional adapter must expose the same configured provider-qualified zone."
   }
   assert {
     condition     = length(openstack_networking_secgroup_rule_v2.encrypted_mesh) == 0 && length(openstack_networking_port_v2.private) == 2 && openstack_networking_secgroup_rule_v2.mesh["etcd"].port_range_max == 2380
