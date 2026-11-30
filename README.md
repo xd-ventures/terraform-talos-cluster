@@ -54,7 +54,7 @@ Submodules are individually addressable:
   flag-gated alternatives.
 
 The way into the Tier 1 matrix is contributing your configuration as a blessed
-example. Full policy lands as TESTING.md / SUPPORT.md (#327).
+example. See the [testing policy](TESTING.md) and [support tiers](SUPPORT.md).
 
 ## Cross-provider deployment costs
 
