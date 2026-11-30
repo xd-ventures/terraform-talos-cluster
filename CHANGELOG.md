@@ -9,6 +9,8 @@ per release (never by direct push).
 
 ## [Unreleased]
 
+- Add the OVH Public Cloud node adapter and versioned Glance image preparation.
+
 ### Added
 - OVH dedicated-server adapter with node-scoped reinstall triggers and config-drive delivery.
 - Repository scaffold (#321, ADR-0016): layout (root composition module,
