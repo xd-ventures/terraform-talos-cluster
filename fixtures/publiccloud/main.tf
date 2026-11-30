@@ -13,6 +13,7 @@ locals {
 }
 
 module "core" {
+  providers                     = { talos = talos, tailscale = tailscale }
   source                        = "../../modules/talos-core"
   cluster_name                  = var.fixture_name
   bootstrap_node                = "cp1"
@@ -38,6 +39,7 @@ module "core" {
 }
 
 module "nodes" {
+  providers    = { openstack = openstack }
   source       = "../../modules/node-ovh-publiccloud"
   cluster_name = var.fixture_name
   nodes        = local.nodes

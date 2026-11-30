@@ -2,6 +2,11 @@
 # Copyright Maciej Sawicki
 
 module "fixture" {
+  providers = {
+    openstack = openstack
+    tailscale = tailscale
+    talos     = talos
+  }
   extensions         = var.extensions
   source             = "../../fixtures/publiccloud"
   controlplanes      = 3
