@@ -57,6 +57,12 @@ repos:
   # decision 1 license continuity)
   - repo: local
     hooks:
+      - id: upgrade-assertions
+        name: Staged upgrade and fixture assertions
+        entry: python3 -B -m unittest discover -s tests
+        language: system
+        files: '(^modules/talos-core/scripts/rolling_upgrade|^scripts/e2e_upgrade|^tests/test_.*upgrade)\.py$'
+        pass_filenames: false
       - id: license-eye
         name: License header check (SPDX)
         entry: license-eye header check
