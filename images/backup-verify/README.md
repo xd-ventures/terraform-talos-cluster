@@ -19,7 +19,9 @@ docker build --platform linux/amd64 --tag "$image" images/backup-verify
 docker run --rm --read-only --tmpfs /tmp --cap-drop=ALL \
   --security-opt no-new-privileges "$image" sh -ec '
     test "$(id -u)" -eq 1000
-    aws --version && age --version && zstd --version
+    aws --version
+    age --version
+    zstd --version
     date -d 2026-07-01T04:30:00+00:00 +%s
     aws configure set default.s3.addressing_style path
     test -r "$HOME/.aws/config"
