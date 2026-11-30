@@ -281,3 +281,9 @@ variable "firewall_extra_rules" {
   type        = list(object({ name = string, ports = list(string), protocol = string, subnets = list(string), roles = optional(set(string), ["controlplane", "worker"]) }))
   default     = []
 }
+
+variable "tailscale_ephemeral" {
+  description = "Issue ephemeral single-use auth keys for disposable fixture nodes. Keep persistent nodes on durable identities."
+  type        = bool
+  default     = false
+}

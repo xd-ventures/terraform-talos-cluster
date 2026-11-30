@@ -9,6 +9,8 @@ per release (never by direct push).
 
 ## [Unreleased]
 
+- Add single-node and three-control-plane Public Cloud fixtures with ephemeral Tailscale keys and a reviewed tailnet policy.
+
 - Add the OVH Public Cloud node adapter and versioned Glance image preparation.
 
 ### Added

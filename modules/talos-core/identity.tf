@@ -17,7 +17,7 @@ resource "terraform_data" "cleanup" {
 resource "tailscale_tailnet_key" "node" {
   for_each            = local.tailnet_nodes
   reusable            = false
-  ephemeral           = false
+  ephemeral           = var.tailscale_ephemeral
   preauthorized       = true
   expiry              = 3600
   description         = replace(each.value.hostname, "-", "")

@@ -1,0 +1,22 @@
+{
+  // Apply only in the isolated e2e tailnet. Every connection outside these
+  // grants defaults to deny. The encrypted underlay is managed in OpenStack.
+  "tagOwners": {
+    "tag:e2e-cp": ["autogroup:admin"],
+    "tag:e2e-worker": ["autogroup:admin"],
+    "tag:e2e-ci": ["autogroup:admin"]
+  },
+  "grants": [
+    {"src": ["tag:e2e-ci"], "dst": ["tag:e2e-cp"], "ip": ["tcp:6443", "tcp:50000"]},
+    {"src": ["tag:e2e-ci"], "dst": ["tag:e2e-worker"], "ip": ["tcp:50000"]},
+    {"src": ["tag:e2e-cp"], "dst": ["tag:e2e-cp"], "ip": ["tcp:2379-2380"]},
+    {"src": ["tag:e2e-cp", "tag:e2e-worker"], "dst": ["tag:e2e-cp"], "ip": ["tcp:6443", "tcp:50001"]},
+    {"src": ["tag:e2e-cp"], "dst": ["tag:e2e-cp", "tag:e2e-worker"], "ip": ["tcp:10250"]},
+    {"src": ["tag:e2e-cp", "tag:e2e-worker"], "dst": ["tag:e2e-cp", "tag:e2e-worker"], "ip": ["udp:8472", "tcp:4240", "tcp:4244-4245", "tcp:50000", "icmp:*"]}
+  ],
+  "tests": [
+    {"src": "tag:e2e-ci", "accept": ["tag:e2e-cp:6443", "tag:e2e-cp:50000"], "deny": ["tag:e2e-cp:2379"]},
+    {"src": "tag:e2e-worker", "deny": ["tag:e2e-cp:2380"]},
+    {"src": "tag:e2e-cp", "accept": ["tag:e2e-cp:2380", "tag:e2e-worker:10250"]}
+  ]
+}
