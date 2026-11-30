@@ -36,7 +36,7 @@ locals {
       apiVersion   = "v1alpha1", kind = "NetworkRuleConfig", name = rule.name,
       portSelector = { ports = rule.ports, protocol = rule.protocol },
       ingress      = [for subnet in distinct(rule.subnets) : { subnet = subnet }]
-    }) if role == "controlplane" || !contains(["etcd", "kubernetes-api", "trustd"], rule.name)],
+    }) if role == "controlplane" || !contains(["etcd", "kubernetes-api"], rule.name)],
     [for rule in local.fabric_rules : yamlencode({
       apiVersion   = "v1alpha1", kind = "NetworkRuleConfig", name = rule.name,
       portSelector = { ports = rule.ports, protocol = rule.protocol },

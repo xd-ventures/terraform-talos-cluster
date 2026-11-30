@@ -23,8 +23,8 @@ With firewalling enabled the node needs its configured Tailscale identity at fir
 | Destination | Protocol and ports | Mesh source |
 | --- | --- | --- |
 | Control plane etcd | TCP 2379–2380 | Control planes |
-| Control plane Kubernetes API and trustd | TCP 6443, 50001 | All nodes |
-| Talos API | TCP 50000 | All nodes |
+| Control plane Kubernetes API | TCP 6443 | All nodes |
+| Talos API and trustd | TCP 50000, 50001 | All nodes |
 | Kubelet | TCP 10250 | Control planes |
 | Cilium VXLAN and health | UDP 8472, TCP 4240 | All nodes |
 | Hubble peer and relay | TCP 4244, 4245 | All nodes |
