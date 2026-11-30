@@ -13,7 +13,13 @@ locals {
 resource "terraform_data" "upgrade" {
   count            = var.upgrade_mode == "upgrade" ? 1 : 0
   triggers_replace = { for k, n in local.upgrade_nodes : k => [n.version, n.schematic] }
-  depends_on       = [talos_machine_bootstrap.seed, terraform_data.provisioned]
+  depends_on       = [talos_machine_bootstrap.seed]
+  lifecycle {
+    precondition {
+      condition     = alltrue([for k in keys(var.nodes) : length(var.provisioned_handles[k]) > 0])
+      error_message = "All nodes must be provisioned before starting a rolling upgrade."
+    }
+  }
   provisioner "local-exec" {
     command = "python3 \"$UPGRADE_SCRIPT\""
     environment = {

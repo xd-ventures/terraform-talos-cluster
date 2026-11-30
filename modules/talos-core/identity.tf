@@ -1,14 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-resource "terraform_data" "identity_generation" {
-  for_each         = local.tailnet_nodes
-  triggers_replace = var.replace_trigger_ids[each.key]
-}
-
 resource "terraform_data" "cleanup" {
   for_each         = local.tailnet_nodes
-  triggers_replace = var.replace_trigger_ids[each.key]
+  triggers_replace = [var.replace_trigger_ids[each.key]]
   provisioner "local-exec" {
     command = "python3 \"$CLEANUP_SCRIPT\""
     environment = {
@@ -29,7 +24,7 @@ resource "tailscale_tailnet_key" "node" {
   tags                = var.tailscale_tags
   recreate_if_invalid = "never"
   lifecycle {
-    replace_triggered_by = [terraform_data.identity_generation[each.key]]
+    replace_triggered_by = [terraform_data.cleanup[each.key]]
   }
 }
 

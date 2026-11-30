@@ -109,13 +109,6 @@ data "talos_machine_configuration" "node" {
   }
 }
 
-# The config drive delivers machine configuration at boot. Only these
-# post-install resources reference the adapter's provisioned handle.
-resource "terraform_data" "provisioned" {
-  for_each = var.nodes
-  input    = var.provisioned_handles[each.key]
-}
-
 locals {
   endpoints = { for k, n in var.nodes : k => n.tailscale_hostname == "" ? var.public_ips[k] : data.tailscale_device.node[k].addresses[0] }
 }
@@ -124,12 +117,15 @@ resource "talos_machine_bootstrap" "seed" {
   client_configuration = talos_machine_secrets.this.client_configuration
   node                 = local.endpoints[var.bootstrap_node]
   endpoint             = local.endpoints[var.bootstrap_node]
-  depends_on           = [terraform_data.provisioned]
 
   lifecycle {
     # etcd genesis happens once. The seed can acquire another address on a
     # later reinstall. Replacing a node must never schedule a second genesis.
     ignore_changes = [node, endpoint]
+    precondition {
+      condition     = length(var.provisioned_handles[var.bootstrap_node]) > 0
+      error_message = "The bootstrap adapter must complete machine configuration injection first."
+    }
     precondition {
       condition     = contains(local.controlplanes, var.bootstrap_node)
       error_message = "bootstrap_node must select an existing control-plane node."
@@ -143,8 +139,14 @@ resource "talos_machine_configuration_apply" "node" {
   node                        = local.endpoints[each.key]
   endpoint                    = local.endpoints[each.key]
   machine_configuration_input = data.talos_machine_configuration.node[each.key].machine_configuration
-  apply_mode                  = "auto"
-  depends_on                  = [talos_machine_bootstrap.seed, terraform_data.upgrade]
+  lifecycle {
+    precondition {
+      condition     = length(var.provisioned_handles[each.key]) > 0
+      error_message = "Wait for node provisioning before live configuration apply."
+    }
+  }
+  apply_mode = "auto"
+  depends_on = [talos_machine_bootstrap.seed, terraform_data.upgrade]
 }
 
 resource "talos_cluster_kubeconfig" "this" {
