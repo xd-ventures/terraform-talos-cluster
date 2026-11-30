@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+mock_provider "openstack" {}
+variables {
+  cluster_name           = "contract"
+  nodes                  = { a = { hostname = "test-a", role = "controlplane", node_class = "vm" }, b = { hostname = "test-b", role = "worker", node_class = "vm" } }
+  image_urls             = { vm = "https://factory.talos.dev/image/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba/v1.13.5/openstack-amd64.raw.xz" }
+  identity_ready         = { a = "", b = "" }
+  machine_configurations = { a = "config-a", b = "config-b" }
+  fabric                 = "tailscale"
+}
+
+run "encrypted_public_underlay" {
+  command = plan
+
+  module {
+    source = "./modules/node-ovh-publiccloud"
+  }
+  assert {
+    condition     = length(openstack_networking_secgroup_rule_v2.mesh) == 0 && openstack_networking_secgroup_rule_v2.encrypted_mesh["IPv4"].port_range_min == 41641
+    error_message = "Expose only the configured encrypted fabric on Ext-Net."
+  }
+  assert {
+    condition     = length(openstack_compute_instance_v2.node) == 2 && endswith(openstack_images_image_v2.talos["vm"].image_source_url, "/openstack-amd64.qcow2")
+    error_message = "Both roles must boot from the same class image."
+  }
+}
+
+run "private_underlay" {
+  command = plan
+
+  module {
+    source = "./modules/node-ovh-publiccloud"
+  }
+  variables {
+    fabric               = "private"
+    private_network_cidr = "172.20.1.0/24"
+  }
+  assert {
+    condition     = length(openstack_networking_secgroup_rule_v2.encrypted_mesh) == 0 && length(openstack_networking_port_v2.private) == 2 && openstack_networking_secgroup_rule_v2.mesh["etcd"].port_range_max == 2380
+    error_message = "Private peers require per-node ports and a restricted etcd rule."
+  }
+}

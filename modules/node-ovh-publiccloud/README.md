@@ -1,11 +1,49 @@
 # node-ovh-publiccloud
 
-OVH Public Cloud (OpenStack) node adapter — hourly-billable instances; carries the Tier-1 per-PR e2e matrix.
+This adapter boots one Nova instance per node from a private Glance image.
+The caller supplies stable node keys, per-class Factory image URLs,
+and sensitive machine configurations. Configure OpenStack in the caller.
 
-**Status: stub** — implementation is #323 (design proven in the consumer repo's VM cluster build).
+## Boot and replacement
 
-Addressable as `xd-ventures/cluster/talos//modules/node-ovh-publiccloud` (git fallback:
-`git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-publiccloud?ref=vX.Y.Z`).
+The adapter allocates Neutron ports before rendering user data. This lets
+talos-core use the public addresses in certificate SANs without depending on
+Nova. Pass the rendered configs back into the adapter and the instance handles
+into bootstrap. Keep state, plans and API credentials private. Nova metadata
+contains the complete machine config, including node credentials. Limit access
+to the project and its metadata service accordingly.
+
+Talos reads plain machine config via Nova user data at `169.254.169.254`.
+Boot may log an initial metadata fetch failure while DHCP converges. OVH
+publishes the external address in `network_data.json`. Changing a node's flavor, network ports, class image or explicit
+`install_generation` starts a fresh installation. Its generation is allocated
+before rendering the machine config, so talos-core can issue a fresh single-use
+auth key. Cleanup must finish before the adapter passes the new config to
+Nova. Ordinary config edits use the Talos API. For an in-place OS upgrade keep
+the genesis image pinned until the next planned replacement.
+
+## Image preparation
+
+The runner downloads a version- and schematic-specific qcow2 directly from
+the Talos Image Factory. Glance receives a private, checksum-verified upload.
+Factory also serves raw.xz for this platform. The adapter requests the qcow2
+sibling so runners can skip local decompression and conversion. The provider
+replaces an image when its source URL changes.
+
+## Underlay
+
+Select the fabric explicitly. On Ext-Net only the selected WireGuard UDP
+listener is admitted. Operators use their e2e tailnet to reach Talos and
+Kubernetes. Both encrypted fabric modes require the corresponding transport
+in the machine config. For a private comparison arm set private_network_cidr
+to provision a second Neutron network, subnet and port per node in a region
+that supports tenant networks. The private subnet has DHCP and no default
+gateway. Common and control-plane security groups restrict each mesh port
+by peer role. Pin etcd and kubelet to the intended subnet in talos-core.
+
+The [boot spike](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/314)
+validated metadata and image format in GRA11. Three-node acceptance is tracked
+in [the adapter issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/330).
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -13,10 +51,14 @@ Addressable as `xd-ventures/cluster/talos//modules/node-ovh-publiccloud` (git fa
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.6.0 |
+| <a name="requirement_openstack"></a> [openstack](#requirement\_openstack) | ~> 3.0 |
 
 ## Providers
 
-No providers.
+| Name | Version |
+|------|---------|
+| <a name="provider_openstack"></a> [openstack](#provider\_openstack) | ~> 3.0 |
+| <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
 
 ## Modules
 
@@ -24,13 +66,42 @@ No modules.
 
 ## Resources
 
-No resources.
+| Name | Type |
+|------|------|
+| [openstack_compute_instance_v2.node](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/compute_instance_v2) | resource |
+| [openstack_images_image_v2.talos](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/images_image_v2) | resource |
+| [openstack_networking_network_v2.private](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2) | resource |
+| [openstack_networking_port_v2.private](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_port_v2) | resource |
+| [openstack_networking_port_v2.public](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_port_v2) | resource |
+| [openstack_networking_secgroup_rule_v2.encrypted_mesh](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_rule_v2) | resource |
+| [openstack_networking_secgroup_rule_v2.mesh](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_rule_v2) | resource |
+| [openstack_networking_secgroup_v2.cp](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_v2) | resource |
+| [openstack_networking_secgroup_v2.node](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_v2) | resource |
+| [openstack_networking_secgroup_v2.public](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_v2) | resource |
+| [openstack_networking_subnet_v2.private](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_subnet_v2) | resource |
+| [terraform_data.boot_config](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
+| [terraform_data.generation](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
+| [openstack_networking_network_v2.external](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/data-sources/networking_network_v2) | data source |
 
 ## Inputs
 
-No inputs.
+| Name | Description | Type | Default | Required |
+|------|-------------|------|---------|:--------:|
+| <a name="input_cluster_name"></a> [cluster\_name](#input\_cluster\_name) | Prefix for project-local fixture resources. | `string` | n/a | yes |
+| <a name="input_fabric"></a> [fabric](#input\_fabric) | Public underlay mesh transport. tailscale and kubespan allow their encrypted UDP listener on each member. private opens mesh ports only on the private network. | `string` | n/a | yes |
+| <a name="input_identity_ready"></a> [identity\_ready](#input\_identity\_ready) | Per-node cleanup handle returned by talos-core before provisioning. | `map(string)` | n/a | yes |
+| <a name="input_image_urls"></a> [image\_urls](#input\_image\_urls) | Per-class OpenStack amd64 disk image URLs produced by talos-core. | `map(string)` | n/a | yes |
+| <a name="input_machine_configurations"></a> [machine\_configurations](#input\_machine\_configurations) | Per-node rendered Talos machine configuration for native Nova user\_data. | `map(string)` | n/a | yes |
+| <a name="input_nodes"></a> [nodes](#input\_nodes) | Stable node keys shared with talos-core. Both roles require an image class. | <pre>map(object({<br/>    hostname           = string<br/>    role               = string<br/>    node_class         = string<br/>    flavor             = optional(string, "d2-4")<br/>    install_generation = optional(string, "1")<br/>  }))</pre> | n/a | yes |
+| <a name="input_external_network_name"></a> [external\_network\_name](#input\_external\_network\_name) | OVH regional network providing public underlay addresses. | `string` | `"Ext-Net"` | no |
+| <a name="input_private_network_cidr"></a> [private\_network\_cidr](#input\_private\_network\_cidr) | Optional IPv4 subnet for the provider-private comparison arm. Use a range distinct from pod, service, and tailnet ranges. | `string` | `null` | no |
+| <a name="input_tags"></a> [tags](#input\_tags) | Ownership and expiry tags for the fixture sweeper. | `set(string)` | `[]` | no |
 
 ## Outputs
 
-No outputs.
+| Name | Description |
+|------|-------------|
+| <a name="output_provisioned_handles"></a> [provisioned\_handles](#output\_provisioned\_handles) | Per-node Nova instance IDs. Wait on this output before bootstrap. |
+| <a name="output_public_ips"></a> [public\_ips](#output\_public\_ips) | IPv4 underlay addresses allocated before Nova consumes machine configs. |
+| <a name="output_replace_trigger_ids"></a> [replace\_trigger\_ids](#output\_replace\_trigger\_ids) | Per-node installation generation, available before config injection and key creation. |
 <!-- END_TF_DOCS -->
