@@ -1,0 +1,9 @@
+# Single-node render evidence
+
+On 2026-11-30 the single-node example and the consumer's local bare-metal module produced byte-identical machine configuration with the Talos provider 0.12.0. The comparison used one ephemeral PKI for both renders and compared the full strings in memory. OVH and Tailscale were mocked. No live node or API credential was used.
+
+The reference used a control plane named `example-talos`, the stable endpoint `https://example-talos.example.ts.net:6443`, Talos v1.13.5, Kubernetes 1.36.2, Cilium 1.20.5, the default extension order, the default pod/service CIDRs and firewall enabled. The node had the ZFS kernel module, a static hostname and a single-use fixture Tailscale key. Optional pool and backup workloads were disabled.
+
+To repeat, use the reference consumer module to obtain its ordered config patches for the fixture above. Render those patches with `talos_machine_configuration` using the same machine secrets, versions, role and endpoint as the example. Compare its entire `machine_configuration` value to the core's output, including inline manifest strings and firewall documents. Key material and generated machine configurations belong only in the temporary comparison workspace.
+
+A consumer with storage or backups enabled must also supply its existing label, machine patches and complete inline manifests and verify its own plan. Issue 326 requires the plan to show only resource moves, then a clean plan after apply. The fixture establishes render compatibility for these inputs.

@@ -12,6 +12,7 @@ per release (never by direct push).
 - Add the OVH Public Cloud node adapter and versioned Glance image preparation.
 
 ### Added
+- Talos core for per-node identity, role-specific config, firewall rules and staged image upgrades.
 - OVH dedicated-server adapter with node-scoped reinstall triggers and config-drive delivery.
 - Repository scaffold (#321, ADR-0016): layout (root composition module,
   `modules/talos-core`, `modules/node-ovh-baremetal`,
