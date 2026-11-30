@@ -21,3 +21,43 @@ range, Talos/Kubernetes compatibility matrix) is published in SUPPORT.md.
 - CI runs without cloud credentials; paid e2e is maintainer-gated in a
   reviewer-protected environment. `pull_request_target` is banned.
 - An SBOM (CycloneDX) is attached to every release.
+
+## Provisioning and rotating fixture credentials
+
+Use the dedicated e2e Public Cloud project created during the OpenStack
+boot spike. The e2e runner has its own cloud user, state bucket, and tailnet.
+Keep their identifiers and credentials in the module repository's **e2e
+environment secrets**. Use the names OVH_APPLICATION_KEY, OVH_APPLICATION_SECRET, OVH_CONSUMER_KEY,
+OS_AUTH_URL, OS_PROJECT_ID, OS_USERNAME, OS_PASSWORD, E2E_STATE_BUCKET,
+AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, TAILSCALE_OAUTH_CLIENT_ID and
+TAILSCALE_OAUTH_CLIENT_SECRET.
+
+1. In the e2e project, create a cloud user with compute, network, image and
+   object-storage permissions for the fixture resources. Create the private
+   state bucket and both the S3 access key and secret under this user.
+   Rotate the key pair under the same user so existing objects stay readable.
+   Confirm that the replacement can read a test state object, acquire and
+   release its lock, and delete it before revoking the old key.
+2. Authorize the OVH application/consumer key for the specific e2e project
+   paths used by provisioning. At issuance and **every rotation**, inspect the
+   credential's full access-rule list. The accepted project routes are
+   `/cloud/project/{e2e-id}` and `/cloud/project/{e2e-id}/*`; restrict verbs
+   to those required. Reject broad project or `/dedicated/*` grants.
+   From a private workstation verify an allowed read in that project and
+   verify that a read of `/dedicated/server` is denied. Record the date and
+   result in the private credential inventory. Never test a destructive verb.
+3. Create a separate e2e tailnet and scoped OAuth clients for fixture-node
+   and runner tags. Only the e2e identity administrator can authorize those
+   tags and the reviewed grants. Revoke the replaced client after a fixture
+   run validates connectivity and cleanup.
+4. The GitHub environment requires the module CODEOWNER to review deployments
+   and permits the `main` branch and `v*` tags. The sole maintainer can approve
+   their own dispatch. Environment secrets are released after review.
+   A label on a pull request grants no secret access under this policy.
+   Review the exact ref before approving a run.
+5. Before enabling paid runs, validate a dry-run workflow dispatched from
+   main. Confirm that it waits for deployment review, then passes after
+   approval. Fork pull requests must skip the job. Verify the secret names
+   without printing values, posting plan comments or uploading raw artifacts.
+
+See the [substrate issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/329).
