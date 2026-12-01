@@ -22,10 +22,6 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: paid-e2e
-  cancel-in-progress: false
-
 jobs:
   select:
     if: >-
@@ -60,8 +56,49 @@ jobs:
           esac
           echo "task=$task" >> "$GITHUB_OUTPUT"
 
+  cleanup:
+    needs: select
+    if: needs.select.outputs.task == 'sweep' && github.ref == 'refs/heads/main'
+    environment: e2e-cleanup
+    concurrency:
+      group: e2e-expiry
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --quiet -r scripts/e2e/requirements.txt
+      - name: Sweep expired inventory and poll usage
+        env:
+          OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
+          OS_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
+          OS_USERNAME: ${{ secrets.OS_USERNAME }}
+          OS_PASSWORD: ${{ secrets.OS_PASSWORD }}
+          OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
+          OS_USER_DOMAIN_NAME: Default
+          OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
+          OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
+          OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}
+          OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+          E2E_STATE_BUCKET: ${{ secrets.E2E_STATE_BUCKET }}
+          E2E_BUDGET_LIMIT: ${{ vars.E2E_BUDGET_LIMIT }}
+          E2E_BUDGET_CURRENCY: ${{ vars.E2E_BUDGET_CURRENCY }}
+          TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+        run: python3 scripts/e2e/sweep.py --apply
+
   exercise:
     needs: select
+    if: needs.select.outputs.task != 'sweep'
+    concurrency:
+      group: paid-e2e
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: e2e
@@ -107,25 +144,18 @@ jobs:
       - name: Check budget, device count and aged resources
         run: |
           set -euo pipefail
-          if [[ "$TASK" == sweep ]]; then
-            python3 scripts/e2e/sweep.py --apply
-          else
-            python3 scripts/e2e/sweep.py
-          fi
-      - if: env.TASK != 'sweep'
-        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+          python3 scripts/e2e/sweep.py
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
           tofu_version: '1.11.5'
           tofu_wrapper: false
-      - if: env.TASK != 'sweep'
-        name: Join e2e tailnet
+      - name: Join e2e tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
           oauth-client-id: ${{ secrets.TAILSCALE_CI_CLIENT_ID }}
           oauth-secret: ${{ secrets.TAILSCALE_CI_CLIENT_SECRET }}
           tags: tag:e2e-ci
-      - if: env.TASK != 'sweep'
-        name: Install pinned cluster clients
+      - name: Install pinned cluster clients
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -139,8 +169,7 @@ jobs:
           DIGESTS
           tar -xzf cilium-linux-amd64.tar.gz cilium
           sudo install -m755 talosctl kubectl cilium /usr/local/bin/
-      - if: env.TASK != 'sweep'
-        name: Exercise both Tier 1 examples
+      - name: Exercise both Tier 1 examples
         shell: bash
         run: |
           set -euo pipefail

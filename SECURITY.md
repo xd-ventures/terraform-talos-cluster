@@ -69,6 +69,13 @@ Set E2E_BUDGET_LIMIT and E2E_BUDGET_CURRENCY as e2e environment variables.
 Enable E2E_ENABLED at repository level after credential validation. The
 run-e2e label requires maintainer authorization, a same-repo pull request
 and environment approval. Permit the refs/pull/*/merge branch pattern in
-the e2e deployment policy when enabling this path. The hourly sweeper and
-nightly upgrade also use this protected environment. Approve scheduled
-deployments promptly, especially the expiry backstop.
+the e2e deployment policy when enabling this path. The nightly upgrade
+uses the reviewer-protected e2e environment.
+
+The main-only e2e-cleanup environment runs the hourly expiry and billing
+job without deployment review. Use separate credentials limited to reading
+billing and inventory, deleting e2e compute/network/image resources, retiring
+fixture devices, and listing/deleting objects in the fixture state prefix.
+Grant its S3 identity explicit access to that prefix. This job has its own
+concurrency group so waiting deployments cannot hold up expiry. Its default
+six-hour TTL exceeds the two-hour lifetime of a running fixture.

@@ -25,8 +25,8 @@ once the matrix hook is installed.
 
 ## Independent cleanup and budget checks
 
-Use the same serialized concurrency group for fixture runs and sweeps.
-Schedule a sweep at least hourly. The TTL defaults to six hours. A killed
+Serialize paid runs and serialize sweeps in a separate concurrency group.
+Schedule the main-only cleanup environment at least hourly. The TTL defaults to six hours. A killed
 runner may omit teardown, including a partial apply that never saved state.
 The sweeper enumerates actual resources in the dedicated regional OpenStack
 project and matches both the e2e ownership tag and the timestamped fixture
