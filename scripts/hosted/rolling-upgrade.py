@@ -169,6 +169,12 @@ def main():
     kube_uid_cmd = ["kubectl", "get", "namespace", "kube-system", "-o", "jsonpath={.metadata.uid}"]
     cluster_uid = command(kube_uid_cmd, "Initial cluster identity")
     before = boot_ids(nodes)
+    worker = next(n["address"] for n in nodes.values() if n["role"] == "worker")
+    probe = subprocess.run(["talosctl", "-e", worker, "-n", worker, "kubeconfig", "--merge=false", "-"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=10)
+    require(probe.returncode != 0 and "only available on control plane nodes" in probe.stderr,
+            "Worker endpoint did not return the expected control-plane-only RPC response")
+    print("Confirmed the worker endpoint cannot serve the kubeconfig required for node drain", flush=True)
     command(["kubectl", "create", "namespace", NAMESPACE], "Quorum namespace")
     command(["kubectl", "-n", NAMESPACE, "create", "configmap", "quorum"], "Quorum sentinel")
     reports = []

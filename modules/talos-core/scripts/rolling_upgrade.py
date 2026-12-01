@@ -11,6 +11,10 @@ import subprocess
 import sys
 
 
+class TalosCommandFailed(ValueError):
+    """A redacted failure safe for automation logs."""
+
+
 def main():
     nodes = json.loads(os.environ["UPGRADE_NODES"])
     minutes = int(os.environ["NODE_TIMEOUT_MINUTES"])
@@ -18,11 +22,29 @@ def main():
     workers = [n for n in nodes.values() if n["role"] == "worker"]
 
     def talos(node, *args):
-        return subprocess.run(
-            ["talosctl", "--talosconfig", os.environ.get("TALOSCONFIG", "./talosconfig"),
-             "--nodes", node["address"], "--endpoints", node["address"], *args],
-            capture_output=True, text=True, check=True, timeout=minutes * 60 + 15,
-        ).stdout
+        endpoint = node["address"]
+        if args[0] == "upgrade":
+            # The v1.13 upgrade client gets its drain kubeconfig from the endpoint.
+            # A worker cannot serve it. Prefer CPs that stay up during the target reboot.
+            peers = [cp["address"] for cp in controlplanes if cp["address"] != node["address"]]
+            endpoint = ",".join(peers) or endpoint
+        try:
+            return subprocess.run(
+                ["talosctl", "--talosconfig", os.environ.get("TALOSCONFIG", "./talosconfig"),
+                 "--nodes", node["address"], "--endpoints", endpoint, *args],
+                capture_output=True, text=True, check=True, timeout=minutes * 60 + 15,
+            ).stdout
+        except subprocess.CalledProcessError as exc:
+            # Only known stage names are safe. Raw diagnostics can include private addresses.
+            stage = next((name for phrase, name in (
+                ("error pulling upgrade image", "image pull"), ("error during upgrade", "installer or reboot"),
+                ("kubernetes client for drain", "Kubernetes drain setup"), ("error draining", "node drain"),
+                ("error uncordoning", "node uncordon"),
+            ) if phrase in (exc.stderr or "")), None)
+            detail = f" during {stage}" if stage else ""
+            raise TalosCommandFailed(f"{node['role']} talosctl {args[0]} exited {exc.returncode}{detail}") from None
+        except subprocess.TimeoutExpired:
+            raise TalosCommandFailed(f"{node['role']} talosctl {args[0]} timed out") from None
 
     def matches(node):
         summary = talos(node, "version", "--short").partition("Server:")[2]
@@ -90,5 +112,6 @@ if __name__ == "__main__":
     except (subprocess.SubprocessError, OSError, ValueError) as error:
         # Addresses are private deployment identifiers. Keep commands and
         # their argument lists out of automation logs on failure.
-        print(f"Rolling upgrade aborted ({type(error).__name__})", file=sys.stderr)
+        detail = str(error) if isinstance(error, TalosCommandFailed) else type(error).__name__
+        print(f"Rolling upgrade aborted ({detail})", file=sys.stderr)
         sys.exit(1)
