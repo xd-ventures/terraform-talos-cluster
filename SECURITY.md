@@ -65,8 +65,11 @@ See the [substrate issue](https://github.com/xd-ventures/tf-xd-venture-talos01/i
 The paid workflow also requires OS_REGION_NAME, OVH_ENDPOINT, AWS_REGION,
 AWS_ENDPOINT_URL_S3, TAILNET_DNS_LABEL and the tag:e2e-ci credentials
 TAILSCALE_CI_CLIENT_ID and TAILSCALE_CI_CLIENT_SECRET as environment secrets.
-Set E2E_BUDGET_LIMIT and E2E_BUDGET_CURRENCY as e2e environment variables.
-Enable E2E_ENABLED at repository level after credential validation. The
+Set E2E_BUDGET_LIMIT and E2E_BUDGET_CURRENCY for both e2e environments.
+After checking the dedicated cleanup grants, set the repository variable
+E2E_CLEANUP_ENABLED to true and verify a main-branch sweep. Set E2E_ENABLED
+to true after the paid identity passes preflight. Clearing E2E_ENABLED stops
+new fixtures while the hourly sweeper continues to remove expired ones. The
 run-e2e label requires maintainer authorization, a same-repo pull request
 and environment approval. The PR workflow has no secrets, checkout or artifacts.
 A default-branch workflow queries GitHub for the triggering actor, PR head and

@@ -28,7 +28,8 @@ permissions:
 jobs:
   select:
     if: >-
-      vars.E2E_ENABLED == 'true' &&
+      vars.E2E_CLEANUP_ENABLED == 'true' &&
+      (vars.E2E_ENABLED == 'true' || github.event.schedule == '12 * * * *' || inputs.task == 'sweep') &&
       (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
