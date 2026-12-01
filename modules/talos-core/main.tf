@@ -26,12 +26,6 @@ locals {
   tailnet_nodes = { for k, n in var.nodes : k => n if n.tailscale_hostname != "" }
   endpoint_host = trimsuffix(trimprefix(regex("^https://(.+):[0-9]+$", var.cluster_endpoint)[0], "["), "]")
   cp_fqdns      = [for k, n in local.tailnet_nodes : "${n.tailscale_hostname}.${var.tailscale_tailnet}.ts.net" if n.role == "controlplane"]
-  cilium_settings = compact([
-    var.cluster_id == null ? "" : "cluster.id=${var.cluster_id}",
-    var.cilium_mtu != null ? "MTU=${var.cilium_mtu}" : var.fabric == "tailscale" ? "MTU=1230" : "",
-    contains(["tailscale", "kubespan"], var.fabric) ? "bpf.masquerade=false" : "",
-    contains(["tailscale", "kubespan"], var.fabric) ? "bpf.hostLegacyRouting=true" : "",
-  ])
   manifests = concat(var.cilium_enabled ? [{
     name = "cilium-install"
     contents = templatefile("${path.module}/templates/cilium-install-job.yaml.tftpl", {

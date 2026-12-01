@@ -33,6 +33,10 @@ run "default_roles" {
     condition     = !can(yamldecode(data.talos_machine_configuration.node["cp"].config_patches[1]).cluster.etcd) && !can(yamldecode(data.talos_machine_configuration.node["cp"].config_patches[1]).machine.kubelet.nodeIP)
     error_message = "Default rendering must omit etcd and kubelet pinning."
   }
+  assert {
+    condition     = alltrue([for setting in local.cilium_settings : !startswith(setting, "MTU=")])
+    error_message = "Only an explicit MTU or the Tailscale fabric selects a link size."
+  }
 }
 
 run "tailnet_mesh" {
@@ -58,12 +62,29 @@ run "tailnet_mesh" {
     error_message = "Etcd mesh ingress must be limited to control-plane source prefixes and destinations."
   }
   assert {
-    condition     = alltrue([for flag in ["MTU=1230", "bpf.hostLegacyRouting=true", "bpf.masquerade=false", "cluster.id=42"] : strcontains(local.manifests[0].contents, "--set ${flag}")])
+    condition     = alltrue([for flag in ["MTU=1280", "bpf.hostLegacyRouting=true", "bpf.masquerade=false", "cluster.id=42"] : strcontains(local.manifests[0].contents, "--set ${flag}")])
     error_message = "The opt-in Tailscale fabric must set the Cilium MTU, cluster ID and host routing profile."
   }
   assert {
     condition     = local.etcd.advertisedSubnets == tolist(var.etcd_advertised_subnets) && local.etcd.listenSubnets == tolist(var.etcd_listen_subnets) && local.etcd.extraArgs == tomap(var.etcd_extra_args)
     error_message = "Every control plane must consume the same etcd pinning and timing settings."
+  }
+}
+
+run "override_fabric_link_mtu" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables {
+    nodes = {
+      cp = { hostname = "example-cp", tailscale_hostname = "example-cp", role = "controlplane", node_class = "vm" }
+    }
+    tailscale_tailnet = "example"
+    fabric            = "tailscale"
+    cilium_mtu        = 1360
+  }
+  assert {
+    condition     = contains(local.cilium_settings, "MTU=1360") && !contains(local.cilium_settings, "MTU=1280")
+    error_message = "An explicit link MTU must take precedence over the fabric default."
   }
 }
 
