@@ -13,11 +13,20 @@ from urllib.parse import quote
 
 
 def api(path, paginate=False):
-    args = ["gh", "api"]
-    if paginate:
-        args += ["--paginate", "--slurp"]
-    value = json.loads(subprocess.run([*args, path], check=True, capture_output=True, text=True, timeout=60).stdout)
-    return [item for page in value for item in page] if paginate else value
+    def fetch(route):
+        result = subprocess.run(["gh", "api", route], check=True, capture_output=True, text=True, timeout=60)
+        return json.loads(result.stdout)
+
+    if not paginate:
+        return fetch(path)
+    items = []
+    page = 1
+    while True:
+        batch = fetch(f"{path}?per_page=100&page={page}")
+        items.extend(batch)
+        if len(batch) < 100:
+            return items
+        page += 1
 
 
 def authorization(repo, run, pr, events, role, expected=None):
@@ -72,7 +81,7 @@ def main():
             raise ValueError("Expected one PR attached to the request run")
         number = int(run["pull_requests"][0]["number"])
         pr = api(f"{base}/pulls/{number}")
-        events = api(f"{base}/issues/{number}/events?per_page=100", paginate=True)
+        events = api(f"{base}/issues/{number}/events", paginate=True)
         actor = quote(run["actor"]["login"], safe="")
         role = api(f"{base}/collaborators/{actor}/permission")["role_name"]
         result = authorization(repo, run, pr, events, role, expected if args.sha else None)
