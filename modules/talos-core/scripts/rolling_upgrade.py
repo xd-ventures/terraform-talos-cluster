@@ -36,11 +36,14 @@ def main():
             ).stdout
         except subprocess.CalledProcessError as exc:
             # Only known stage names are safe. Raw diagnostics can include private addresses.
+            diagnostic = (exc.stderr or "").lower()
             stage = next((name for phrase, name in (
                 ("error pulling upgrade image", "image pull"), ("error during upgrade", "installer or reboot"),
-                ("kubernetes client for drain", "Kubernetes drain setup"), ("error draining", "node drain"),
-                ("error uncordoning", "node uncordon"),
-            ) if phrase in (exc.stderr or "")), None)
+                ("kubernetes client for drain", "Kubernetes drain setup"),
+                ("kubernetes client for uncordon", "Kubernetes uncordon setup"),
+                ("error resolving kubernetes node name", "node drain"),
+                ("to become ready", "node readiness"),
+            ) if phrase in diagnostic), None)
             detail = f" during {stage}" if stage else ""
             raise TalosCommandFailed(f"{node['role']} talosctl {args[0]} exited {exc.returncode}{detail}") from None
         except subprocess.TimeoutExpired:

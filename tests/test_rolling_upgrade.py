@@ -20,7 +20,7 @@ spec.loader.exec_module(rolling)
 
 
 class RollingUpgrade(unittest.TestCase):
-    def run_rollout(self, *, abort=False, keys=("cp1", "cp2", "cp3", "w1", "w2", "w3")):
+    def run_rollout(self, *, abort=False, drain_failure=False, keys=("cp1", "cp2", "cp3", "w1", "w2", "w3")):
         nodes = {k: {"role": "controlplane" if k.startswith("cp") else "worker",
                      "address": k, "version": "v1.13.5", "schematic": k + "-target"}
                  for k in keys}
@@ -52,6 +52,9 @@ class RollingUpgrade(unittest.TestCase):
                                  f"factory.talos.dev/installer/{node}-target:v1.13.5")
                 with lock:
                     events.append(node)
+                if drain_failure:
+                    raise subprocess.CalledProcessError(
+                        1, cmd, stderr="error creating Kubernetes client for drain: private fixture address")
                 if node in ("w1", "w2"):
                     rendezvous.wait()
                 before[node] = nodes[node]["schematic"]
@@ -67,7 +70,11 @@ class RollingUpgrade(unittest.TestCase):
         transcript = io.StringIO()
         env = {"UPGRADE_NODES": json.dumps(nodes), "NODE_TIMEOUT_MINUTES": "2"}
         with patch.dict("os.environ", env), patch.object(rolling.subprocess, "run", run), redirect_stdout(transcript):
-            if abort:
+            if drain_failure:
+                with self.assertRaisesRegex(rolling.TalosCommandFailed,
+                                            r"^worker talosctl upgrade exited 1 during Kubernetes drain setup$"):
+                    rolling.main()
+            elif abort:
                 with self.assertRaisesRegex(rolling.TalosCommandFailed, r"^controlplane talosctl health exited 1$"):
                     rolling.main()
             else:
@@ -94,6 +101,11 @@ class RollingUpgrade(unittest.TestCase):
         events, tap = self.run_rollout(keys=("cp1",))
         self.assertIn("cp1", events)
         self.assertIn("ok 1 - control plane rejoined with healthy etcd", tap)
+
+    def test_worker_drain_error_reports_stage_without_raw_diagnostic(self):
+        events, tap = self.run_rollout(drain_failure=True, keys=("cp1", "w1"))
+        self.assertNotIn("cp1", events)
+        self.assertIn("not ok 1", tap)
 
 
 if __name__ == "__main__":

@@ -86,7 +86,8 @@ def quorum_writes(nodes, stop):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         sequence = 0
-        while not stop.is_set() or not samples:
+        while True:
+            final_round = stop.is_set()
             sequence += 1
             results = list(pool.map(write, enumerate(addresses)))
             now = time.monotonic()
@@ -95,7 +96,9 @@ def quorum_writes(nodes, stop):
                 samples += 1
                 longest = max(longest, now - previous)
                 previous = now
-            stop.wait(1)
+                if final_round:
+                    break
+            time.sleep(1)
     return {"successful_write_rounds": samples, "longest_write_gap_seconds": round(longest, 3)}
 
 
