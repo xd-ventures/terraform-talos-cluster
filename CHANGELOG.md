@@ -9,15 +9,21 @@ per release (never by direct push).
 
 ## [Unreleased]
 
-- Add single-node and three-control-plane Public Cloud fixtures with ephemeral Tailscale keys and a reviewed tailnet policy.
+### v0.1.1 release candidate
 
-- Add the OVH Public Cloud node adapter and versioned Glance image preparation.
+The reviewed runtime changes are confined to the Cilium bootstrap and cleanup Jobs and their default image. The Cilium chart version and datapath settings remain separate from this image pin. [Runtime source comparison](https://github.com/xd-ventures/terraform-talos-cluster/compare/v0.1.0...ee75a178cb5cc89aed2e19e9e48a9fb62a9b0f49)
+
+- Bootstrap uses official Cilium CLI v0.20.3 and kubectl v1.36.7 in the published linux/amd64 and linux/arm64 installer. The default pins its OCI index at `sha256:354258000ba613b46844ced1902833fcc0033cfdea320b3ca290d0ef8bcf196a`. [Image build and publication](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46642533694)
+- The Job reads Helm release records before choosing install or upgrade. Cleanup revokes the temporary cluster-admin binding and removes its ServiceAccount after successful and failed installs. Both native builds and the previous toolbox were exercised against Kubernetes. A disposable Talos node also passed agent capability checks and resolved the Kubernetes Service from a workload Pod. [Installer tests](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46646471492) · [Talos runtime test](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46646471662)
+- The release workflow generates separate CycloneDX inventories for both native installer images and the repository source. The verified runtime source is `ee75a178cb5cc89aed2e19e9e48a9fb62a9b0f49`. Each image inventory contains 308 components. [Source CI](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46647287818) · [Source and image inventories](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46647287667)
 
 ## [0.1.0] - 2026-12-01
 
 Initial pre-1.0 release for the OVH consumer state migration. The public root composes a provider-independent Talos core with node adapters. The bare-metal example and its OpenStack counterparts use explicit node identity and installation generations. Core machine configuration was compared with the applied single-node consumer configuration using the real Talos provider. Paid fixture acceptance and persistent HA remain tracked separately.
 
 ### Added
+- Single-node and three-control-plane Public Cloud fixtures with ephemeral Tailscale keys and a reviewed tailnet policy.
+- OVH Public Cloud node adapter and versioned Glance image preparation.
 - Public root entry point composing the chosen adapters with the cluster core.
 - Single-node state adoption for existing OVH BYOI and staged upgrade triggers, API overrides and consumer output continuity.
 - Optional provider-qualified topology zones on OVH Public Cloud nodes.

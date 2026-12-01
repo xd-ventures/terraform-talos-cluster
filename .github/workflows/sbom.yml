@@ -1,33 +1,42 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-# SBOM generation, carried over from the consumer repo (ADR-0016 decision 5):
-# CycloneDX SBOM of the repository (providers, actions, pre-commit deps) as a
-# build artifact on main, attached to every release. Scope grows with the
-# module code (container image pins in variables.tf get picked up by trivy on
-# the same scan).
+# Inventory source packages recognized by Trivy and the exact native Cilium
+# installer images selected by the module. Attach all three files to releases.
 name: SBOM Generation
 
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/sbom.yml
+      - scripts/installer_sbom.py
+      - variables.tf
+      - modules/talos-core/variables.tf
   release:
     types: [published]
   workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
   sbom:
     name: Generate SBOM
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_version: 1.11.5
+          tofu_wrapper: false
 
       - name: Setup Trivy
         run: |
@@ -47,6 +56,9 @@ jobs:
             --output sbom-output/repo.cdx.json \
             --list-all-pkgs
 
+      - name: Installer SBOMs for both native platforms
+        run: python3 scripts/installer_sbom.py sbom-output
+
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -54,10 +66,20 @@ jobs:
           path: sbom-output/
           retention-days: 90
 
-      - name: Attach SBOM to release
-        if: github.event_name == 'release'
+  release:
+    if: github.event_name == 'release'
+    needs: sbom
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: sbom-output
+      - name: Attach each SBOM to the published release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            sbom-output/repo.cdx.json --clobber
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" sbom-output/*.cdx.json --clobber
