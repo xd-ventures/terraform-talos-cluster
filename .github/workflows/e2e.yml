@@ -92,11 +92,13 @@ jobs:
       - name: Sweep expired inventory and poll usage
         env:
           OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
-          OS_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
-          OS_USERNAME: ${{ secrets.OS_USERNAME }}
-          OS_PASSWORD: ${{ secrets.OS_PASSWORD }}
+          OS_AUTH_TYPE: v3applicationcredential
+          OS_APPLICATION_CREDENTIAL_ID: ${{ secrets.OS_APPLICATION_CREDENTIAL_ID }}
+          OS_APPLICATION_CREDENTIAL_SECRET: ${{ secrets.OS_APPLICATION_CREDENTIAL_SECRET }}
+          # The credential is already project-bound. Compare the returned
+          # token scope to the expected project without asking Keystone to rescope it.
+          E2E_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
           OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
-          OS_USER_DOMAIN_NAME: Default
           OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
           OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
           OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}

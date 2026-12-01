@@ -142,7 +142,7 @@ def main(args):
     if args.ttl_hours < 3:
         raise ValueError("TTL must exceed the two-hour runner limit")
     cutoff = time.time() - args.ttl_hours * 3600
-    project = os.environ["OS_PROJECT_ID"]
+    project = os.environ.get("E2E_PROJECT_ID") or os.environ["OS_PROJECT_ID"]
     region = os.environ["OS_REGION_NAME"]
     if not re.fullmatch(r"[a-zA-Z0-9-]+", region):
         raise ValueError("invalid fixture region")

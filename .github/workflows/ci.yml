@@ -85,6 +85,13 @@ jobs:
         with:
           tofu_wrapper: false
 
+      - name: Test fixture scripts with the pinned SDKs
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/fixture-python"
+          "$RUNNER_TEMP/fixture-python/bin/pip" install --quiet -r scripts/e2e/requirements.txt
+          "$RUNNER_TEMP/fixture-python/bin/python" -B -m unittest discover -s scripts/e2e
+
       - name: Init (no backend, no credentials)
         run: tofu init -backend=false -input=false
 

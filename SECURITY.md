@@ -101,7 +101,14 @@ six-hour TTL exceeds the two-hour lifetime of a running fixture.
 
 For cleanup, use a project-bound OpenStack application credential with
 access rules permitting inventory and deletes for the tagged fixture
-resource classes. Inspect the issued access rules before enabling the schedule. If the cloud does not support creation-denying access rules
+resource classes. Put `OS_AUTH_URL`, `OS_REGION_NAME`, `OS_PROJECT_ID`,
+`OS_APPLICATION_CREDENTIAL_ID` and `OS_APPLICATION_CREDENTIAL_SECRET` in
+the `e2e-cleanup` environment. The job selects Keystone's
+`v3applicationcredential` method and exposes the expected project ID to the
+sweeper as `E2E_PROJECT_ID` so it can check the token's actual scope. The
+protected fixture job uses its separate username and password.
+Inspect the issued access rules before enabling the schedule. If the cloud
+does not support creation-denying access rules
 for that identity, keep the unattended job disabled until an equivalent
 restriction is available. The read-only OVH billing key should grant only
 GET on the dedicated project's usage endpoint. Scope the cleanup S3 key

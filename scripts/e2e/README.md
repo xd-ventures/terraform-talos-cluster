@@ -50,6 +50,12 @@ python3 scripts/e2e/sweep.py --apply
 Install the Python dependencies from `requirements.txt` in this directory.
 Provide `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `E2E_STATE_BUCKET` and
 the project, OVH and Tailscale OAuth credentials described in SECURITY.md.
+For a manual sweep with the restricted application credential, export
+`OS_AUTH_TYPE=v3applicationcredential`, `OS_APPLICATION_CREDENTIAL_ID`,
+`OS_APPLICATION_CREDENTIAL_SECRET`, `OS_AUTH_URL` and `OS_REGION_NAME`.
+Use `E2E_PROJECT_ID` for the expected project and unset `OS_PROJECT_ID` and
+`OS_PROJECT_NAME`. Keystone derives the token scope from the application
+credential. The sweeper checks that scope before listing or deleting resources.
 Set a finite, positive monthly amount in `E2E_BUDGET_LIMIT` and its billing
 currency in `E2E_BUDGET_CURRENCY`. After any requested cleanup, the gate
 requires a finite, nonnegative billed total in that currency. It exits
