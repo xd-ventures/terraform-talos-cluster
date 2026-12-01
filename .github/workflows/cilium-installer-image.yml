@@ -29,14 +29,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: amd64, runner: ubuntu-24.04}
-          - {arch: arm64, runner: ubuntu-24.04-arm}
+          - {arch: amd64, runner: ubuntu-24.04, cli: current}
+          - {arch: arm64, runner: ubuntu-24.04-arm, cli: current}
+          - {arch: amd64, runner: ubuntu-24.04, cli: legacy}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Load the signed release's Helm 3 image for compatibility
+        if: matrix.cli == 'legacy'
+        run: |
+          set -euo pipefail
+          image=$(git show v0.1.0:modules/talos-core/variables.tf |
+            awk '/^variable "cilium_cli_image" / {found=1} found && $1=="default" {gsub(/"/,"",$3); print $3; exit}')
+          docker pull "$image"
+          docker tag "$image" cilium-installer:test
       - name: Build and verify the native tools
+        if: matrix.cli == 'current'
         run: |
           set -euo pipefail
           docker build -t cilium-installer:test images/cilium-installer
@@ -58,10 +68,10 @@ jobs:
       - name: Exercise install, existing-release upgrade and RBAC cleanup
         run: images/cilium-installer/test-jobs.sh cilium-installer:test
       - name: Save the tested image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: matrix.cli == 'current' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: docker save cilium-installer:test -o "$RUNNER_TEMP/installer.tar"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: matrix.cli == 'current' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: installer-${{ matrix.arch }}
           path: ${{ runner.temp }}/installer.tar

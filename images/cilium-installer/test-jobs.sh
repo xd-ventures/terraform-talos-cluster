@@ -45,49 +45,44 @@ spec:
   validationActions: [Deny]
 YAML
 
-# The persistent consumer selects this signed version of the bootstrap
-# contract. Also exercise the working-tree template if the module evolves.
-template=modules/talos-core/templates/cilium-install-job.yaml.tftpl
-git -C "$root" show "v0.1.0:$template" > "$work/signed.tftpl"
-versions=(signed)
-if ! cmp -s "$work/signed.tftpl" "$root/$template"; then
-  cp "$root/$template" "$work/current.tftpl"
-  versions+=(current)
-fi
+cp "$root/modules/talos-core/templates/cilium-install-job.yaml.tftpl" "$work/current.tftpl"
 chart=$(awk '/^variable "cilium_version" / {found=1} found && $1=="default" {gsub(/"/,"",$3); print $3; exit}' "$root/modules/talos-core/variables.tf")
 [[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
-cleanup_failed=0
-for version in "${versions[@]}"; do
-  tofu -chdir="$work" console <<HCL | tr -d '"' | base64 -d > "$work/jobs.yaml"
-base64encode(templatefile("$version.tftpl", { cilium_version = "$chart", cilium_cli_image = "$image", cilium_settings = [] }))
+tofu -chdir="$work" console <<HCL | tr -d '"' | base64 -d > "$work/jobs.yaml"
+base64encode(templatefile("current.tftpl", { cilium_version = "$chart", cilium_cli_image = "$image", cilium_settings = [] }))
 HCL
-  for revision in 1 2; do
-    kubectl apply -f "$work/jobs.yaml"
-    if ! kubectl -n kube-system wait --for=condition=complete job/cilium-install job/cilium-install-cleanup --timeout=4m; then
-      kubectl -n kube-system logs job/cilium-install || true
-      kubectl -n kube-system logs job/cilium-install-cleanup || true
-      exit 1
-    fi
-    logs=$(kubectl -n kube-system logs job/cilium-install)
-    if [[ "$revision" == 1 ]]; then
-      grep -F 'Fresh install complete.' <<< "$logs"
-    else
-      grep -F 'Existing installation detected' <<< "$logs"
-    fi
-    kubectl -n kube-system get secret "sh.helm.release.v1.cilium.v$revision" -o jsonpath='{.metadata.labels.status}' | grep -Fx deployed
-    kubectl -n kube-system get daemonset cilium -o jsonpath='{.spec.template.spec.containers[?(@.name=="cilium-agent")].image}' | grep -F ":v$chart@"
-    kubectl -n kube-system logs job/cilium-install-cleanup
-    binding=$(kubectl get clusterrolebinding cilium-install --ignore-not-found -o name)
-    account=$(kubectl -n kube-system get serviceaccount cilium-install --ignore-not-found -o name)
-    if [[ -n "$binding" || -n "$account" ]]; then
-      printf 'Revision %s cleanup left resources: %s %s\n' "$revision" "$binding" "$account" >&2
-      cleanup_failed=1
-    fi
-    kubectl -n kube-system delete job cilium-install cilium-install-cleanup --wait
-  done
-  if [[ "${#versions[@]}" -gt 1 && "$version" == signed ]]; then
-    helm uninstall cilium -n kube-system
+for revision in 1 2; do
+  kubectl apply -f "$work/jobs.yaml"
+  if ! kubectl -n kube-system wait --for=condition=complete job/cilium-install job/cilium-install-cleanup --timeout=4m; then
+    kubectl -n kube-system logs job/cilium-install || true
+    kubectl -n kube-system logs job/cilium-install-cleanup || true
+    exit 1
   fi
+  logs=$(kubectl -n kube-system logs job/cilium-install)
+  if [[ "$revision" == 1 ]]; then
+    grep -F 'Fresh install complete.' <<< "$logs"
+  else
+    grep -F 'Existing installation detected' <<< "$logs"
+  fi
+  kubectl -n kube-system get secret "sh.helm.release.v1.cilium.v$revision" -o jsonpath='{.metadata.labels.status}' | grep -Fx deployed
+  kubectl -n kube-system get daemonset cilium -o jsonpath='{.spec.template.spec.containers[?(@.name=="cilium-agent")].image}' | grep -F ":v$chart@"
+  kubectl -n kube-system logs job/cilium-install-cleanup
+  kubectl wait --for=delete clusterrolebinding/cilium-install --timeout=45s
+  kubectl -n kube-system wait --for=delete serviceaccount/cilium-install --timeout=45s
+  kubectl -n kube-system delete job cilium-install cilium-install-cleanup --wait
 done
-exit "$cleanup_failed"
+# A terminally failed installer must release the same privileges.
+kubectl create --dry-run=client -f "$work/jobs.yaml" -o json | python3 -c '
+import json, sys
+resources = json.load(sys.stdin)
+job = next(obj for obj in resources["items"] if obj["kind"] == "Job" and obj["metadata"]["name"] == "cilium-install")
+job["spec"]["backoffLimit"] = 0
+job["spec"]["template"]["spec"]["restartPolicy"] = "Never"
+job["spec"]["template"]["spec"]["containers"][0]["command"] = ["/bin/sh", "-ec", "exit 1"]
+json.dump(resources, sys.stdout)
+' | kubectl apply -f -
+kubectl -n kube-system wait --for=condition=failed job/cilium-install --timeout=2m
+kubectl -n kube-system wait --for=condition=complete job/cilium-install-cleanup --timeout=2m
+kubectl wait --for=delete clusterrolebinding/cilium-install --timeout=45s
+kubectl -n kube-system wait --for=delete serviceaccount/cilium-install --timeout=45s
