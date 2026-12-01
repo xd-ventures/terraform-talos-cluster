@@ -34,4 +34,19 @@ Each report gives the worst per-peer and per-member classic-histogram p99 from d
 
 Select the actual arm with `--fabric` using `tailscale-tun`, `tailscale-netstack`, `kubespan` or `private-network`. The two Tailscale arms require each etcd member's advertised peer address to belong to the local Tailscale identity. The helpers send discovery pings in all six directions before and after the write window, and repeat every ten seconds during the load. A relayed or unanswered sample fails the run. The report includes the number of complete rounds and omits member addresses and peer names. A passing run records sampled paths for that fixture and interval.
 
-For the fabric decision, add the cross-provider/region topology with NAT and the pod-to-pod iperf, MTU and fragmentation measurements. A passing etcd report is one input to the full cross-provider/NAT comparison. [Fabric decision and required arms](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333)
+For the fabric decision, measure the cross-provider/region topology with NAT and collect the pod-network report below. A passing etcd report is one input to the full cross-provider/NAT comparison. [Fabric decision and required arms](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333)
+
+## Pod network measurements
+
+Deploy the pod-network DaemonSet alongside the host helpers on the same three fixture nodes. Its iperf3 listener is restricted to the three benchmark pods by a namespace-scoped network policy. Run this command outside of the etcd write window on each arm.
+
+```bash
+sed "s|BENCH_IMAGE_DIGEST|$BENCH_IMAGE_DIGEST|" pod-network.yaml.tmpl |
+  kubectl --context "$E2E_CONTEXT" apply -f -
+kubectl --context "$E2E_CONTEXT" -n fabric-benchmark rollout status ds/pod-network-benchmark
+python3 pod_network.py --context "$E2E_CONTEXT" --fabric tailscale-tun > pod-network.json
+```
+
+The runner checks Cilium tunnel mode and reads the source agent's BPF ipcache for each remote pod. It queries the host route to that tunnel endpoint. This matters when Kubernetes and Cilium use different node interfaces. The reported VXLAN payload budget is an estimate based on that route MTU, subtracting 50 bytes for an IPv4 outer packet or 70 for IPv6. The separately reported DF size is the largest successful ICMP packet through the pod network, up to the source pod route MTU. Linux policy routing and packet marks can affect the actual outer path. The arm name identifies the operator's selected configuration. The report indicates whether the tunnel endpoint matches the destination node IP and whether its route resolves to a recognized fabric interface.
+
+For each of the six directions the runner measures one TCP stream with a two-second warmup and a ten-second measured interval. Fragment and reassembly deltas are host-wide counters spanning the six sequential throughput tests, excluding the MTU probes. Other traffic on those nodes can affect them. Use otherwise idle disposable nodes and retain the result with the corresponding etcd report. The output uses node ordinals and omits IPs and names.
