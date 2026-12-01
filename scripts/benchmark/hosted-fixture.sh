@@ -68,10 +68,14 @@ PATCH
       result=0
       python3 scripts/benchmark/run.py --context "$context" --fabric private-network --profile "$profile" \
         "${interface_args[@]}" > "$candidate" || result=$?
+      if jq -e 'has("workload_error")' "$candidate" >/dev/null; then
+        jq -r '.workload_error' "$candidate" >&2
+        exit 1
+      fi
       # A slow shared runner can legitimately fail an ADR threshold. Require both the full
       # measurement and agreement between the one-command verdict and its exit code.
       jq -e --argjson result "$result" --arg profile "$profile" '
-        .profile == $profile and .fabric == "private-network" and .window_seconds >= 295
+        .profile == $profile and .fabric == "private-network" and .window_seconds >= 295 and .write_requests_per_second > 0
         and (.fio_fdatasync_p99_ms | length == 3 and all(.[]; . > 0))
         and (.members | length == 3 and all(.[]; (.passed | type) == "boolean"
           and .etcd_disk_wal_fsync_duration_seconds_worst_p99_ms > 0
