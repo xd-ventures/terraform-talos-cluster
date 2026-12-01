@@ -54,3 +54,10 @@ for the selected fixture, plus Glance storage for its image and S3 traffic.
 Record elapsed time and the OVH usage delta across a real run in issue
 #331, including its billing period. The project is isolated so other
 fixtures can stay idle during that measurement.
+
+The three-member run also samples etcd on each control plane for 60 seconds
+through the loopback metrics listener. It requires a stable voting set,
+leader and raft term from `talosctl etcd status`. Each member must meet the
+same WAL fsync, backend commit, peer RTT, leader-change and failed-proposal
+criteria used by the fabric benchmark. Missing series and counter resets
+fail the check.

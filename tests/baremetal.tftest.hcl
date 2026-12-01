@@ -39,11 +39,23 @@ run "upgrade" {
     zone         = "ovh-gra"
   }
   assert {
-    condition     = terraform_data.reinstall.triggers_replace == ["storage-a", "1", "qcow2", "in-place-upgrade"]
+    condition     = terraform_data.reinstall.triggers_replace == { hostname = "storage-a", generation = "1", image_type = "qcow2", image = "in-place-upgrade" }
     error_message = "A staged image upgrade must preserve the node's reinstall trigger."
   }
   assert {
     condition     = output.topology_labels["topology.kubernetes.io/zone"] == "ovh-gra"
     error_message = "The selected provider site must reach the node contract."
+  }
+}
+
+run "adopt_single_node_tuple" {
+  command = plan
+  module { source = "./modules/node-ovh-baremetal" }
+  variables {
+    adopted_reinstall_trigger = ["image", "qcow2", "example", "v1.13.5", "endpoint", "extensions", "sans", "host", "tailnet", "args", true, "pods", "services", "v4", "v6", "zfs", "ephemeral", "hosts", false]
+  }
+  assert {
+    condition     = jsonencode(terraform_data.reinstall.triggers_replace) == jsonencode(var.adopted_reinstall_trigger)
+    error_message = "Adoption must retain every field and type of the existing trigger."
   }
 }

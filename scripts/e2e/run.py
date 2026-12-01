@@ -67,6 +67,8 @@ def run_example(args):
             execute("cluster health", ["talosctl", "-n", addresses[0], "-e", addresses[0], "health", "--server=false",
                     "--control-plane-nodes", ",".join(addresses), "--wait-timeout=8m"])
             execute("Cilium readiness", ["cilium", "status", "--wait", "--wait-duration=5m"])
+            if expected == 3:
+                execute("three-member etcd health", [sys.executable, str(ROOT / "scripts/e2e/etcd_health.py")])
             if args.upgrade_to:
                 execute("staged upgrade matrix", [sys.executable, str(ROOT / "scripts/e2e_upgrade.py"),
                         "--fixture", str(example), "--from-version", args.from_version,

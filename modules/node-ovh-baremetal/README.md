@@ -17,6 +17,10 @@ For emergency access the `scripts/` directory contains the OVH iKVM, rescue-boot
 Addressable as `xd-ventures/cluster/talos//modules/node-ovh-baremetal` (git fallback:
 `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=vX.Y.Z`).
 
+### Adopting existing state
+
+`adopted_reinstall_trigger` accepts the old dedicated-server module's original ordered tuple. Use it only to move the existing `terraform_data` resource without replacing the node. Cluster-wide slots retain the values recorded at install. Image selection, per-node settings and the explicit reinstall generation can still request reinstallation. A fresh server uses named trigger fields. Check for a moves-only plan before applying this migration. Removing the adoption tuple changes trigger identity and belongs in a planned reinstall window.
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
@@ -52,6 +56,7 @@ No modules.
 | <a name="input_hostname"></a> [hostname](#input\_hostname) | Static machine hostname for this server and config drive. | `string` | n/a | yes |
 | <a name="input_machine_configuration"></a> [machine\_configuration](#input\_machine\_configuration) | Rendered machine configuration, including this node's single-use tailnet identity when enabled. | `string` | n/a | yes |
 | <a name="input_ovh_subsidiary"></a> [ovh\_subsidiary](#input\_ovh\_subsidiary) | OVH subsidiary where the server was ordered (e.g., FR, DE, ES, GB, CA, US) | `string` | n/a | yes |
+| <a name="input_adopted_reinstall_trigger"></a> [adopted\_reinstall\_trigger](#input\_adopted\_reinstall\_trigger) | Original 19-field reinstall tuple for adopting a dedicated server from the pre-extraction module. New deployments leave it null. | <pre>tuple([<br/>    string, string, string, string, string, string, string, string, string, string,<br/>    bool, string, string, string, string, string, string, string, bool<br/>  ])</pre> | `null` | no |
 | <a name="input_identity_ready"></a> [identity\_ready](#input\_identity\_ready) | Per-node cleanup handle returned by talos-core. OVH reads the config drive after identity cleanup finishes. | `string` | `""` | no |
 | <a name="input_monitoring_enabled"></a> [monitoring\_enabled](#input\_monitoring\_enabled) | Enable or disable OVH monitoring for the server | `bool` | `false` | no |
 | <a name="input_reinstall_generation"></a> [reinstall\_generation](#input\_reinstall\_generation) | Per-server installation generation. Advance only to request a fresh installation on this node. | `string` | `"1"` | no |
@@ -64,8 +69,12 @@ No modules.
 
 | Name | Description |
 |------|-------------|
+| <a name="output_installation_image"></a> [installation\_image](#output\_installation\_image) | Resolved adapter-specific image URL. |
 | <a name="output_provisioned_handle"></a> [provisioned\_handle](#output\_provisioned\_handle) | Reinstall task ID. Device lookup and live apply consume this ordering dependency. |
 | <a name="output_public_ip"></a> [public\_ip](#output\_public\_ip) | Address of the imported server, available before config injection. |
 | <a name="output_replace_trigger_id"></a> [replace\_trigger\_id](#output\_replace\_trigger\_id) | Changes only on a fresh install of this node. Use this upstream of identity creation. |
+| <a name="output_server_id"></a> [server\_id](#output\_server\_id) | OVH service name of the imported server. |
+| <a name="output_server_name"></a> [server\_name](#output\_server\_name) | Current OVH display name. |
+| <a name="output_server_state"></a> [server\_state](#output\_server\_state) | Current state reported by OVH. |
 | <a name="output_topology_labels"></a> [topology\_labels](#output\_topology\_labels) | Labels to pass into the matching talos-core node's topology\_labels. |
 <!-- END_TF_DOCS -->
