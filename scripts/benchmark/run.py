@@ -26,12 +26,12 @@ PROFILES = {"baseline": (), "metro": ("5ms", "1ms", "0%"),
 
 
 class Fixture:
-    def __init__(self, context):
+    def __init__(self, context, host_selector=SELECTOR):
         self.kubectl = ["kubectl", "--context", context, "-n", NAMESPACE]
         result = json.loads(self.call("get", "namespace", NAMESPACE, "-o", "json"))
         if result["metadata"].get("labels", {}).get("ephemeral-fixture") != "true":
             raise ValueError("The benchmark namespace must belong to an ephemeral fixture")
-        items = json.loads(self.call("get", "pod", "-l", SELECTOR, "-o", "json"))["items"]
+        items = json.loads(self.call("get", "pod", "-l", host_selector, "-o", "json"))["items"]
         if len(items) != 3 or len({p["spec"]["nodeName"] for p in items}) != 3:
             raise ValueError("Expected three benchmark pods on distinct fixture nodes")
         self.hosts = {p["spec"]["nodeName"]: p["metadata"]["name"] for p in items}

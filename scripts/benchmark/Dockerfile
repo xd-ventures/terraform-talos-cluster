@@ -9,8 +9,13 @@ RUN git init && git fetch --depth 1 https://github.com/etcd-io/etcd.git e838ef11
 RUN CGO_ENABLED=0 go build -o /out/benchmark ./tools/benchmark
 RUN cd etcdctl && CGO_ENABLED=0 go build -o /out/etcdctl .
 
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS network-tools
 RUN apk add --no-cache bash curl fio iperf3 iproute2 iproute2-tc iputils util-linux
+
+FROM network-tools AS kubespan-observer
+RUN apk add --no-cache tcpdump wireguard-tools-wg
+
+FROM network-tools
 COPY --from=build /out/ /usr/local/bin/
 COPY netem.sh /tools/netem.sh
 CMD ["sleep", "infinity"]

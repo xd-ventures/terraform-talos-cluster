@@ -57,3 +57,17 @@ For each of the six directions the runner measures one TCP stream with a two-sec
 The Talos benchmark integration workflow boots three Talos v1.13.5 QEMU guests with Kubernetes v1.36.2 on one disposable GitHub-hosted Linux runner. The guests use a private bridge, three separate etcd disks and a temporary image registry reachable only on the runner loopback and guest bridge. The job builds the helper image from the reviewed revision, verifies three ready control planes, runs the standard Kubernetes benchmark command, then destroys the guests and registry. It uses no cloud, tailnet or production credentials.
 
 Run it from Actions manually or change the benchmark on a pull request. The job checks that the full criteria report agrees with the command's exit status. The measured latency verdict is available in the job summary and seven-day report artifact. The shared-host topology exercises the Kubernetes entry point. The deployment-shaped provider and NAT decisions remain under [fabric validation](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333).
+
+### KubeSpan transport control
+
+The **KubeSpan pod network** workflow runs three Talos QEMU guests with local
+discovery on the runner bridge and the module's Cilium VXLAN install settings.
+For an IPv4 fixture, deploy the `kubespan-host.yaml.tmpl` observer DaemonSet
+with the `kubespan-observer` image target and add `--verify-kubespan` to the
+pod-network command. The observers need NET_ADMIN to read WireGuard public
+peer fields and NET_RAW to match a single synthetic pod echo on the KubeSpan
+interface. The report retains only measurements, member ordinals and per-peer
+byte deltas. It checks the peer's allowed IPs, handshakes, the marked Talos
+route and VXLAN's inner and outer addresses before timing each direction.
+The hosted bridge exercises single-host transport. Cross-provider paths,
+real NAT and the ADR's deployment-shaped etcd decision require separate runs.

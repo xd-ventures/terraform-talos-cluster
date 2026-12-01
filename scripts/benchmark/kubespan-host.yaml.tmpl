@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kubespan-observer
+  namespace: fabric-benchmark
+spec:
+  selector:
+    matchLabels: {app: kubespan-observer}
+  template:
+    metadata:
+      labels: {app: kubespan-observer}
+    spec:
+      hostNetwork: true
+      automountServiceAccountToken: false
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          effect: NoSchedule
+          operator: Exists
+      containers:
+        - name: observer
+          image: BENCH_IMAGE_DIGEST
+          command: ["sleep", "infinity"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_ADMIN", "NET_RAW"]
+            seccompProfile: {type: RuntimeDefault}

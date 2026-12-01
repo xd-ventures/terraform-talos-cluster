@@ -11,7 +11,8 @@ import math
 import subprocess
 import sys
 
-from run import FABRICS, Fixture
+from kubespan_paths import KubeSpanPaths
+from run import FABRICS, SELECTOR as HOST_SELECTOR, Fixture
 
 SELECTOR = "app=pod-network-benchmark"
 COUNTERS = ("FragCreates", "FragFails", "FragOKs", "ReasmReqds", "ReasmOKs", "ReasmFails")
@@ -21,8 +22,8 @@ class MeasurementError(ValueError):
     """An operator-readable diagnostic with no infrastructure identifiers."""
 
 
-def route_info(fixture, pod, destination):
-    route = json.loads(fixture.execute(pod, "ip", "-j", "route", "get", destination))[0]
+def route_info(fixture, pod, destination, *selectors):
+    route = json.loads(fixture.execute(pod, "ip", "-j", "route", "get", destination, *selectors))[0]
     link = json.loads(fixture.execute(pod, "ip", "-j", "link", "show", "dev", route["dev"]))[0]
     mtu = int(link["mtu"])
     # The kernel can also cache a smaller per-destination path MTU.
@@ -117,7 +118,9 @@ def delta(before, after):
     return changes
 
 
-def network_measurements(fixture, arm):
+def network_measurements(fixture, arm, verify_kubespan=False):
+    if verify_kubespan and arm != "kubespan":
+        raise MeasurementError("KubeSpan packet verification requires the kubespan arm")
     config = json.loads(fixture.call("get", "cm", "cilium-config", "-n", "kube-system", "-o", "json"))["data"]
     if config.get("routing-mode") != "tunnel" or config.get("tunnel-protocol") != "vxlan":
         raise MeasurementError("The selected fixture must be running Cilium VXLAN tunneling")
@@ -147,10 +150,18 @@ def network_measurements(fixture, arm):
     measurements = []
     outer_families = set()
     caches = cilium_caches(fixture, nodes)
+    paths = KubeSpanPaths(fixture, [fixture.hosts[n] for n in nodes]) if verify_kubespan else None
     for source, target in pairs:
         _, pod_mtu = route_info(fixture, pods[source], pod_ips[target])
         endpoint = tunnel_endpoint(caches[source], pod_ips[target])
         device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint)
+        evidence = {}
+        if paths:
+            # Talos v1.13 marks KubeSpan destinations in nftables before its policy route lookup.
+            device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint, "mark", "0x40")
+            if device != "kubespan":
+                raise MeasurementError("The Talos KubeSpan-marked route does not select WireGuard")
+            evidence["kubespan"] = paths.verify(source, target, pods[source], pod_ips[source], pod_ips[target], endpoint)
         outer_version = ip_address(endpoint).version
         outer_families.add(outer_version)
         # Outer IP + UDP + VXLAN + inner Ethernet framing.
@@ -162,7 +173,7 @@ def network_measurements(fixture, arm):
                              "tunnel_endpoint_route_interface": device if device in ("tailscale0", "kubespan") else "other",
                              "tunnel_endpoint_route_mtu_bytes": fabric_mtu,
                              "estimated_vxlan_payload_budget_bytes": fabric_mtu - overhead,
-                             "largest_observed_df_packet_bytes": observed})
+                             "largest_observed_df_packet_bytes": observed, **evidence})
 
     families = outer_families | {ip_address(a).version for a in pod_ips}
 
@@ -189,9 +200,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", required=True, help="dedicated e2e kubectl context")
     parser.add_argument("--fabric", required=True, choices=FABRICS)
+    parser.add_argument("--verify-kubespan", action="store_true", help="verify real IPv4 VXLAN traffic on each KubeSpan peer")
     args = parser.parse_args()
     try:
-        report = network_measurements(Fixture(args.context), args.fabric)
+        selector = "app=kubespan-observer" if args.verify_kubespan else HOST_SELECTOR
+        report = network_measurements(Fixture(args.context, selector), args.fabric, args.verify_kubespan)
     except MeasurementError as exc:
         print(json.dumps({"selected_fabric": args.fabric, "complete": False, "error": str(exc)}))
         return 1
