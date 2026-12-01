@@ -54,6 +54,7 @@ class CheckPerfTests(unittest.TestCase):
         self.assertFalse(result["etcdctl_check_perf"])
         self.assertFalse(result["passed"])
         self.assertTrue(result["leader_stable"])
+        self.assertEqual(result["write_clients"], 32)
         self.assertEqual(result["write_requests_per_second"], 99.99)
         self.assertEqual(result["window_seconds"], 300)
         self.assertEqual(result["fio_fdatasync_p99_ms"], disks)

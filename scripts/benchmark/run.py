@@ -16,6 +16,7 @@ import time
 from etcd_metrics import evaluate
 from tailscale_paths import observe_paths
 
+WRITE_CLIENTS = 32
 NAMESPACE = "fabric-benchmark"
 SELECTOR = "app=etcd-benchmark"
 FABRICS = ("tailscale-tun", "tailscale-netstack", "kubespan", "private-network")
@@ -78,7 +79,7 @@ class Fixture:
         # client pool limits the offered rate. Every fabric uses the same load.
         try:
             output = self.execute(self.pods[0], "timeout", "420", "benchmark", *TLS,
-                                  "--endpoints", ENDPOINT, "--clients=32", "put", "--rate=100",
+                                  "--endpoints", ENDPOINT, f"--clients={WRITE_CLIENTS}", "put", "--rate=100",
                                   "--total=30000", "--key-space-size=512", "--val-size=1024", timeout=430)
         except subprocess.CalledProcessError as exc:
             if exc.returncode == 124:
@@ -136,7 +137,8 @@ def benchmark(fixture, profile, interface, fabric):
         performance = fixture.check_perf()
         stable = fixture.each(fixture.status) == initial
         return {"profile": profile, "fabric": fabric, "tailscale_paths": paths, "window_seconds": round(elapsed, 2),
-                "write_requests_per_second": write_rate, "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": performance,
+                "write_clients": WRITE_CLIENTS, "write_requests_per_second": write_rate,
+                "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": performance,
                 "leader_stable": stable, "passed": performance and stable and all(r["passed"] for r in reports)}
     finally:
         for pod in shaped:
