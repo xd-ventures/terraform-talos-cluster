@@ -108,3 +108,41 @@ run "reject_out_of_range_cluster_id" {
   variables { cluster_id = 256 }
   expect_failures = [var.cluster_id]
 }
+
+run "kubespan_fabric" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables {
+    fabric = "kubespan"
+  }
+  assert {
+    condition = alltrue([for k in ["cp", "worker"] :
+      yamldecode(data.talos_machine_configuration.node[k].config_patches[1]).machine.network.kubespan.enabled
+    ])
+    error_message = "Selecting KubeSpan must enable it in the machine network patch on both node roles."
+  }
+}
+
+run "kubespan_with_management_tailnet" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables {
+    nodes = {
+      cp     = { hostname = "example-cp", tailscale_hostname = "example-cp", role = "controlplane", node_class = "vm" }
+      worker = { hostname = "example-worker", tailscale_hostname = "example-worker", role = "worker", node_class = "vm" }
+    }
+    tailscale_tailnet = "example"
+    enable_firewall   = true
+    fabric            = "kubespan"
+    node_cidrs        = { controlplane = ["192.0.2.1/32"], worker = ["192.0.2.2/32"] }
+  }
+  assert {
+    condition = alltrue([for role in ["controlplane", "worker"] : [
+      for rule in [for patch in local.firewall_patches[role] : yamldecode(patch)] : (
+        rule.name == "kubespan" && rule.portSelector.ports == ["51820"] &&
+        toset([for source in rule.ingress : source.subnet]) == toset(concat(var.node_cidrs.controlplane, var.node_cidrs.worker))
+      ) if try(rule.portSelector.protocol == "udp" && rule.name != "cilium-vxlan", false)
+    ] == [true]])
+    error_message = "The KubeSpan tunnel must allow only UDP 51820 from configured peers on each role, including when a management tailnet is present."
+  }
+}

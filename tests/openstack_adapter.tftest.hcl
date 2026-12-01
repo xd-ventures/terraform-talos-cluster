@@ -47,3 +47,22 @@ run "private_underlay" {
     error_message = "Private peers require per-node ports and a restricted etcd rule."
   }
 }
+
+run "kubespan_underlay" {
+  command = plan
+  module { source = "./modules/node-ovh-publiccloud" }
+  variables { fabric = "kubespan" }
+  override_resource {
+    target = openstack_networking_secgroup_v2.public
+    values = { id = "00000000-0000-4000-8000-000000000001" }
+  }
+  assert {
+    condition = toset(keys(openstack_networking_secgroup_rule_v2.encrypted_mesh)) == toset(["IPv4", "IPv6"]) && alltrue([
+      for family, rule in openstack_networking_secgroup_rule_v2.encrypted_mesh :
+      rule.ethertype == family && rule.direction == "ingress" && rule.protocol == "udp" &&
+      rule.port_range_min == 51820 && rule.port_range_max == 51820 &&
+      rule.remote_group_id == "00000000-0000-4000-8000-000000000001"
+    ]) && length(openstack_networking_secgroup_rule_v2.mesh) == 0
+    error_message = "KubeSpan must expose only UDP 51820 on the public underlay, restricted to member ports in both address families."
+  }
+}
