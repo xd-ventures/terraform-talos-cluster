@@ -130,6 +130,15 @@ spec:
       containers:
         - name: cleanup
           image: ${cilium_cli_image}
+          # Cleanup must reach the host API even if Cilium failed to install.
+          env:
+            - name: KUBERNETES_SERVICE_HOST
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.podIP
+            - name: KUBERNETES_SERVICE_PORT
+              value: "6443"
           command:
             - /bin/sh
             - -ec
