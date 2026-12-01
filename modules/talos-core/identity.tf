@@ -29,7 +29,7 @@ resource "tailscale_tailnet_key" "node" {
 }
 
 data "tailscale_device" "node" {
-  for_each = local.tailnet_nodes
+  for_each = { for k, n in local.tailnet_nodes : k => n if n.lookup_tailnet_ip }
   hostname = each.value.tailscale_hostname
   wait_for = "600s"
   lifecycle {

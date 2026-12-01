@@ -95,12 +95,16 @@ data "talos_machine_configuration" "node" {
         each.value.role == "controlplane" && length(local.etcd) > 0 ? { etcd = local.etcd } : {},
       )
     }),
-  ]), local.firewall_patches[each.value.role], each.value.config_patches)
+  ]), each.value.config_patches, local.firewall_patches[each.value.role])
 
   lifecycle {
     precondition {
       condition     = contains(keys(var.node_classes), each.value.node_class)
       error_message = "Each node_class must name a configured Image Factory class."
+    }
+    precondition {
+      condition     = !var.enable_firewall || each.value.lookup_tailnet_ip || contains(keys(var.api_addresses), each.key)
+      error_message = "A firewalled node needs a discovered Tailscale address or an explicit private API address."
     }
     precondition {
       condition     = each.value.tailscale_hostname == "" ? !var.enable_firewall && var.fabric != "tailscale" : var.tailscale_tailnet != "" && contains(var.node_classes[each.value.node_class].extensions, "siderolabs/tailscale")
@@ -110,7 +114,9 @@ data "talos_machine_configuration" "node" {
 }
 
 locals {
-  endpoints = { for k, n in var.nodes : k => n.tailscale_hostname == "" ? var.public_ips[k] : data.tailscale_device.node[k].addresses[0] }
+  endpoints = { for k, n in var.nodes : k => lookup(var.api_addresses, k,
+    n.tailscale_hostname != "" && n.lookup_tailnet_ip ? data.tailscale_device.node[k].addresses[0] : var.public_ips[k]
+  ) }
 }
 
 resource "talos_machine_bootstrap" "seed" {
@@ -159,6 +165,16 @@ resource "talos_cluster_kubeconfig" "this" {
 data "talos_client_configuration" "this" {
   cluster_name         = var.cluster_name
   client_configuration = talos_machine_secrets.this.client_configuration
-  endpoints            = [for k in local.controlplanes : local.endpoints[k]]
-  nodes                = values(local.endpoints)
+  endpoints            = length(var.client_endpoints) > 0 ? var.client_endpoints : [for k in local.controlplanes : local.endpoints[k]]
+  nodes                = length(var.client_nodes) > 0 ? var.client_nodes : values(local.endpoints)
+}
+
+data "talos_cluster_health" "this" {
+  count                  = var.verify_talos_health ? 1 : 0
+  client_configuration   = talos_machine_secrets.this.client_configuration
+  endpoints              = length(var.client_endpoints) > 0 ? var.client_endpoints : [for k in local.controlplanes : local.endpoints[k]]
+  control_plane_nodes    = [for k in local.controlplanes : local.endpoints[k]]
+  worker_nodes           = [for k, n in var.nodes : local.endpoints[k] if n.role == "worker"]
+  skip_kubernetes_checks = true
+  depends_on             = [talos_machine_bootstrap.seed]
 }

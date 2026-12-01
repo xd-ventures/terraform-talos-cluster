@@ -11,9 +11,13 @@ locals {
 }
 
 resource "terraform_data" "upgrade" {
-  count            = var.upgrade_mode == "upgrade" ? 1 : 0
-  triggers_replace = { for k, n in local.upgrade_nodes : k => [n.version, n.schematic] }
-  depends_on       = [talos_machine_bootstrap.seed]
+  count = var.upgrade_mode == "upgrade" ? 1 : 0
+  # Retain the single-node trigger tuple used by the original consumer.
+  # The N-node identity also includes the stable node keys.
+  triggers_replace = jsondecode(length(local.upgrade_nodes) == 1 ? jsonencode([
+    for n in values(local.upgrade_nodes) : "factory.talos.dev/installer/${n.schematic}:${n.version}"
+  ]) : jsonencode({ for k, n in local.upgrade_nodes : k => [n.version, n.schematic] }))
+  depends_on = [talos_machine_bootstrap.seed]
   lifecycle {
     precondition {
       condition     = alltrue([for k in keys(var.nodes) : length(var.provisioned_handles[k]) > 0])

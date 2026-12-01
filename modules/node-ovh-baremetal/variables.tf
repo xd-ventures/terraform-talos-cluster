@@ -84,3 +84,12 @@ variable "zone" {
     error_message = "Use a lowercase Kubernetes label value of up to 63 characters."
   }
 }
+
+variable "adopted_reinstall_trigger" {
+  description = "Original 19-field reinstall tuple for adopting a dedicated server from the pre-extraction module. New deployments leave it null."
+  type = tuple([
+    string, string, string, string, string, string, string, string, string, string,
+    bool, string, string, string, string, string, string, string, bool
+  ])
+  default = null
+}
