@@ -11,7 +11,7 @@ import math
 import subprocess
 import sys
 
-from kubespan_paths import KubeSpanPaths
+from kubespan_paths import KubeSpanPathError, KubeSpanPaths
 from run import FABRICS, SELECTOR as HOST_SELECTOR, Fixture
 
 SELECTOR = "app=pod-network-benchmark"
@@ -150,7 +150,7 @@ def network_measurements(fixture, arm, verify_kubespan=False):
     measurements = []
     outer_families = set()
     caches = cilium_caches(fixture, nodes)
-    paths = KubeSpanPaths(fixture, [fixture.hosts[n] for n in nodes]) if verify_kubespan else None
+    paths = KubeSpanPaths(fixture, [fixture.hosts[n] for n in nodes], route_info) if verify_kubespan else None
     for source, target in pairs:
         _, pod_mtu = route_info(fixture, pods[source], pod_ips[target])
         endpoint = tunnel_endpoint(caches[source], pod_ips[target])
@@ -205,7 +205,7 @@ def main():
     try:
         selector = "app=kubespan-observer" if args.verify_kubespan else HOST_SELECTOR
         report = network_measurements(Fixture(args.context, selector), args.fabric, args.verify_kubespan)
-    except MeasurementError as exc:
+    except (MeasurementError, KubeSpanPathError) as exc:
         print(json.dumps({"selected_fabric": args.fabric, "complete": False, "error": str(exc)}))
         return 1
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
