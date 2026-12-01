@@ -9,6 +9,7 @@ on:
       - .github/workflows/cilium-runtime.yml
       - modules/talos-core/templates/cilium-install-job.yaml.tftpl
       - modules/talos-core/variables.tf
+      - modules/talos-core/cilium-settings.tf
       - scripts/e2e/cilium_capabilities.py
 
 permissions:
@@ -16,11 +17,16 @@ permissions:
 
 jobs:
   runtime:
-    name: Cilium process capabilities on a disposable Talos VM
+    name: Cilium runtime (${{ matrix.fabric || 'default' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fabric: ["", tailscale]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       GUEST: cir
+      TF_VAR_fabric: ${{ matrix.fabric }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -48,10 +54,11 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/cir"
           export KUBECONFIG="$work/kubeconfig"
+          ln -s "$PWD/modules/talos-core/cilium-settings.tf" "$work/render/cilium-settings.tf"
           ln -s "$PWD/modules/talos-core/variables.tf" "$work/render/variables.tf"
           ln -s "$PWD/modules/talos-core/templates/cilium-install-job.yaml.tftpl" "$work/render/installer.tftpl"
           tofu -chdir="$work/render" console <<'EXPR' | jq -er . > "$work/patch.json"
-          jsonencode({cluster={allowSchedulingOnControlPlanes=true,network={cni={name="none"}},proxy={disabled=true},inlineManifests=[{name="cilium-install",contents=templatefile("installer.tftpl",{cilium_cli_image=var.cilium_cli_image,cilium_version=var.cilium_version,cilium_settings=["operator.replicas=1"]})}]}})
+          jsonencode({cluster={allowSchedulingOnControlPlanes=true,network={cni={name="none"}},proxy={disabled=true},inlineManifests=[{name="cilium-install",contents=templatefile("installer.tftpl",{cilium_cli_image=var.cilium_cli_image,cilium_version=var.cilium_version,cilium_settings=concat(local.cilium_settings,["operator.replicas=1"])})}]}})
           EXPR
           sudo env KUBECONFIG="$KUBECONFIG" "$work/talosctl" cluster create qemu \
             --name "$GUEST" --state "$work/state" --presets disk-image --talos-version v1.13.5 \
@@ -124,6 +131,46 @@ jobs:
           expected=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')
           kubectl logs dns-test | tee "$RUNNER_TEMP/fixture-dns.log"
           awk -v expected="$expected" '$NF == expected {found=1} END {exit !found}' "$RUNNER_TEMP/fixture-dns.log"
+
+      - name: Verify the IPv4 VXLAN MTU in the agent and a new Pod
+        if: matrix.fabric == 'tailscale'
+        env:
+          KUBECONFIG: ${{ runner.temp }}/cir/kubeconfig
+        run: |
+          set -euo pipefail
+          agent=$(kubectl -n kube-system get pod -l k8s-app=cilium -o jsonpath='{.items[0].metadata.name}')
+          kubectl -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg shell -- db/show mtu |
+            tee "$RUNNER_TEMP/cilium-mtu.txt"
+          awk '$1 == "0.0.0.0/0" && $2 == 1280 && $3 == 1230 {found=1} END {exit !found}' "$RUNNER_TEMP/cilium-mtu.txt"
+          # Reuse the installed agent image for its iproute2 client inside an ordinary Pod.
+          image=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[?(@.name=="cilium-agent")].image}')
+          kubectl create -f - <<POD
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: mtu-probe
+          spec:
+            restartPolicy: Never
+            activeDeadlineSeconds: 60
+            automountServiceAccountToken: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: probe
+                image: "$image"
+                command: ["ip", "-o", "-4", "route", "show", "default"]
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+          POD
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/mtu-probe --timeout=90s
+          kubectl logs mtu-probe | tee "$RUNNER_TEMP/pod-mtu.txt"
+          awk '$1 == "default" {for (i=1; i<NF; i++) if ($i == "mtu" && $(i+1) == 1230) found=1} END {exit !found}' "$RUNNER_TEMP/pod-mtu.txt"
 
       - name: Destroy the fixture and verify cleanup
         if: always()

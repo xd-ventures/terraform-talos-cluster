@@ -252,7 +252,7 @@ variable "cluster_id" {
 }
 
 variable "cilium_mtu" {
-  description = "Optional explicit Cilium MTU. Tailscale fabric uses 1230 unless overridden."
+  description = "Underlying link MTU passed to Cilium. The Tailscale fabric defaults to 1280, yielding a 1230-byte IPv4 VXLAN Pod route."
   type        = number
   default     = null
   validation {
