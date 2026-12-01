@@ -60,6 +60,8 @@ class KubeSpanPaths:
         underlay, underlay_mtu = self.route_lookup(fixture, local, str(address), "mark", mark)
         if underlay == "kubespan":
             raise KubeSpanPathError("The WireGuard endpoint route loops into KubeSpan")
+        links = json.loads(fixture.execute(local, "ip", "-j", "link", "show", "dev", underlay))
+        link_mtu = int(links[0]["mtu"])
         tx = int(peer_values(fixture, local, "transfer", target_key)[1])
         rx = int(peer_values(fixture, remote, "transfer", source_key)[0])
         bpf = pod_echo_filter(source_ip, target_ip, tunnel_endpoint)
@@ -81,6 +83,7 @@ class KubeSpanPaths:
         if min(tx_delta, rx_delta) <= 0:
             raise KubeSpanPathError("Expected KubeSpan sender and receiver peer counters to advance")
         return {"wireguard_endpoint_ip_version": address.version, "underlay_route_mtu_bytes": underlay_mtu,
+                "underlay_link_mtu_bytes": link_mtu,
                 "wireguard_minimum_overhead_bytes": 60 if address.version == 4 else 80,
                 "source_peer_tx_delta_bytes": tx_delta, "destination_peer_rx_delta_bytes": rx_delta,
                 "vxlan_inner_pod_echo_observed_on_kubespan": True, "wireguard_handshakes_current": True}

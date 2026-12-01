@@ -33,6 +33,19 @@ def route_info(fixture, pod, destination, *selectors):
     return route["dev"], min([mtu, *(int(item["mtu"]) for item in metrics if "mtu" in item)])
 
 
+
+def tunnel_route(fixture, host, endpoint, arm):
+    device, mtu = route_info(fixture, host, endpoint)
+    if arm != "kubespan":
+        return device, mtu, {}
+    # Talos v1.13 marks KubeSpan destinations in nftables before its policy route lookup.
+    plain_device = device
+    device, mtu = route_info(fixture, host, endpoint, "mark", "0x40")
+    if device != "kubespan":
+        raise MeasurementError("The Talos KubeSpan-marked route does not select WireGuard")
+    return device, mtu, {"unmarked_route_selects_kubespan": plain_device == "kubespan"}
+
+
 def tunnel_endpoint(cache, pod_ip):
     remote = ip_address(pod_ip)
     matches = []
@@ -154,14 +167,8 @@ def network_measurements(fixture, arm, verify_kubespan=False):
     for source, target in pairs:
         _, pod_mtu = route_info(fixture, pods[source], pod_ips[target])
         endpoint = tunnel_endpoint(caches[source], pod_ips[target])
-        device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint)
-        evidence = {}
+        device, fabric_mtu, evidence = tunnel_route(fixture, fixture.hosts[nodes[source]], endpoint, arm)
         if paths:
-            evidence["unmarked_route_selects_kubespan"] = device == "kubespan"
-            # Talos v1.13 marks KubeSpan destinations in nftables before its policy route lookup.
-            device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint, "mark", "0x40")
-            if device != "kubespan":
-                raise MeasurementError("The Talos KubeSpan-marked route does not select WireGuard")
             evidence["kubespan"] = paths.verify(source, target, pods[source], pod_ips[source], pod_ips[target], endpoint)
         outer_version = ip_address(endpoint).version
         outer_families.add(outer_version)

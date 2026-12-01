@@ -3,9 +3,9 @@
 
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from pod_network import delta, observed_mtu, route_info, tunnel_endpoint
+from pod_network import delta, observed_mtu, route_info, tunnel_endpoint, tunnel_route
 
 
 class PodNetworkTests(unittest.TestCase):
@@ -17,6 +17,17 @@ class PodNetworkTests(unittest.TestCase):
             json.dumps([{"ifname": "lo", "mtu": 65536}]),
         ]
         self.assertEqual(route_info(fixture, "p1", "198.51.100.1"), ("lo", 1280))
+
+    def test_kubespan_uses_the_marked_route_even_without_packet_capture(self):
+        fixture = Mock()
+        with patch("pod_network.route_info", side_effect=[("eth0", 1500), ("kubespan", 1420)]) as lookup:
+            device, mtu, observed = tunnel_route(fixture, "host", "192.0.2.3", "kubespan")
+        self.assertEqual((device, mtu), ("kubespan", 1420))
+        self.assertFalse(observed["unmarked_route_selects_kubespan"])
+        lookup.assert_called_with(fixture, "host", "192.0.2.3", "mark", "0x40")
+        with patch("pod_network.route_info", return_value=("eth0", 1500)):
+            with self.assertRaisesRegex(ValueError, "does not select WireGuard"):
+                tunnel_route(fixture, "host", "192.0.2.3", "kubespan")
 
     def test_tunnel_endpoint_uses_most_specific_local_cluster_ipcache_record(self):
         cache = {
