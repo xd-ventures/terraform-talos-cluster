@@ -2,7 +2,7 @@
 # Copyright Maciej Sawicki
 
 variable "nodes" {
-  description = "Node inventory keyed by stable identity. Config patches apply last. Supply stable pre-install values only."
+  description = "Node inventory keyed by stable identity. Config patches apply before firewall documents. Supply stable pre-install values only."
   type = map(object({
     hostname           = string
     role               = string
@@ -305,4 +305,10 @@ variable "client_nodes" {
   description = "Optional explicit node targets in the generated talosconfig. Defaults to the inventory."
   type        = list(string)
   default     = []
+}
+
+variable "verify_talos_health" {
+  description = "Run a post-bootstrap Talos service health check over the resolved management endpoints."
+  type        = bool
+  default     = false
 }

@@ -43,3 +43,9 @@ output "devices" {
   description = "Registered tailnet device IDs and addresses by node with lookups enabled."
   value       = { for k, d in data.tailscale_device.node : k => { id = d.id, ip = d.addresses[0] } }
 }
+
+output "talos_health_checked" {
+  description = "True when the requested provider health check completed."
+  value       = length(data.talos_cluster_health.this) > 0
+  depends_on  = [data.talos_cluster_health.this]
+}

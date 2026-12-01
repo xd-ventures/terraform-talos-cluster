@@ -69,6 +69,7 @@ No modules.
 | [terraform_data.upgrade](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [tailscale_device.node](https://registry.terraform.io/providers/tailscale/tailscale/latest/docs/data-sources/device) | data source |
 | [talos_client_configuration.this](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/data-sources/client_configuration) | data source |
+| [talos_cluster_health.this](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/data-sources/cluster_health) | data source |
 | [talos_image_factory_urls.class](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/data-sources/image_factory_urls) | data source |
 | [talos_machine_configuration.node](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/data-sources/machine_configuration) | data source |
 
@@ -79,7 +80,7 @@ No modules.
 | <a name="input_bootstrap_node"></a> [bootstrap\_node](#input\_bootstrap\_node) | Key of the seed control plane for the first etcd bootstrap. | `string` | n/a | yes |
 | <a name="input_cluster_endpoint"></a> [cluster\_endpoint](#input\_cluster\_endpoint) | Stable Kubernetes API URL selected before provisioning, shared by every node. | `string` | n/a | yes |
 | <a name="input_cluster_name"></a> [cluster\_name](#input\_cluster\_name) | Name of the Kubernetes cluster | `string` | n/a | yes |
-| <a name="input_nodes"></a> [nodes](#input\_nodes) | Node inventory keyed by stable identity. Config patches apply last. Supply stable pre-install values only. | <pre>map(object({<br/>    hostname           = string<br/>    role               = string<br/>    node_class         = string<br/>    tailscale_hostname = optional(string, "")<br/>    topology_labels    = optional(map(string), {})<br/>    config_patches     = optional(list(string), [])<br/>    cert_sans          = optional(list(string), [])<br/>    lookup_tailnet_ip  = optional(bool, true)<br/>  }))</pre> | n/a | yes |
+| <a name="input_nodes"></a> [nodes](#input\_nodes) | Node inventory keyed by stable identity. Config patches apply before firewall documents. Supply stable pre-install values only. | <pre>map(object({<br/>    hostname           = string<br/>    role               = string<br/>    node_class         = string<br/>    tailscale_hostname = optional(string, "")<br/>    topology_labels    = optional(map(string), {})<br/>    config_patches     = optional(list(string), [])<br/>    cert_sans          = optional(list(string), [])<br/>    lookup_tailnet_ip  = optional(bool, true)<br/>  }))</pre> | n/a | yes |
 | <a name="input_provisioned_handles"></a> [provisioned\_handles](#input\_provisioned\_handles) | Adapter completion ID for each node. Referenced only by post-install operations. | `map(string)` | n/a | yes |
 | <a name="input_public_ips"></a> [public\_ips](#input\_public\_ips) | Address of each provisioned node used without tailnet lookup. | `map(string)` | n/a | yes |
 | <a name="input_replace_trigger_ids"></a> [replace\_trigger\_ids](#input\_replace\_trigger\_ids) | Per-node fresh-install generation from each adapter. Must be available before config injection. | `map(string)` | n/a | yes |
@@ -115,6 +116,7 @@ No modules.
 | <a name="input_tailscale_tailnet"></a> [tailscale\_tailnet](#input\_tailscale\_tailnet) | Tailnet name for ts.net DNS (e.g., 'tail1234' from hostname.tail1234.ts.net) | `string` | `""` | no |
 | <a name="input_tailscale_tun_mode"></a> [tailscale\_tun\_mode](#input\_tailscale\_tun\_mode) | Enable host TUN mode on Tailscale nodes. Selecting the Tailscale fabric also enables this. | `bool` | `false` | no |
 | <a name="input_upgrade_mode"></a> [upgrade\_mode](#input\_upgrade\_mode) | Use upgrade for staged Talos upgrades. In reinstall mode the adapter owns image changes. | `string` | `"reinstall"` | no |
+| <a name="input_verify_talos_health"></a> [verify\_talos\_health](#input\_verify\_talos\_health) | Run a post-bootstrap Talos service health check over the resolved management endpoints. | `bool` | `false` | no |
 
 ## Outputs
 
@@ -127,5 +129,6 @@ No modules.
 | <a name="output_kubeconfig"></a> [kubeconfig](#output\_kubeconfig) | Administrative Kubernetes configuration. |
 | <a name="output_machine_configurations"></a> [machine\_configurations](#output\_machine\_configurations) | Rendered machine configurations by node, ready for adapter config injection. |
 | <a name="output_schematic_ids"></a> [schematic\_ids](#output\_schematic\_ids) | Image Factory schematic IDs by class. |
+| <a name="output_talos_health_checked"></a> [talos\_health\_checked](#output\_talos\_health\_checked) | True when the requested provider health check completed. |
 | <a name="output_talosconfig"></a> [talosconfig](#output\_talosconfig) | Talos CLI client configuration with control-plane endpoint fan-out. |
 <!-- END_TF_DOCS -->

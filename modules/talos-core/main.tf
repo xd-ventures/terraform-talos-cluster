@@ -95,7 +95,7 @@ data "talos_machine_configuration" "node" {
         each.value.role == "controlplane" && length(local.etcd) > 0 ? { etcd = local.etcd } : {},
       )
     }),
-  ]), local.firewall_patches[each.value.role], each.value.config_patches)
+  ]), each.value.config_patches, local.firewall_patches[each.value.role])
 
   lifecycle {
     precondition {
@@ -167,4 +167,14 @@ data "talos_client_configuration" "this" {
   client_configuration = talos_machine_secrets.this.client_configuration
   endpoints            = length(var.client_endpoints) > 0 ? var.client_endpoints : [for k in local.controlplanes : local.endpoints[k]]
   nodes                = length(var.client_nodes) > 0 ? var.client_nodes : values(local.endpoints)
+}
+
+data "talos_cluster_health" "this" {
+  count                  = var.verify_talos_health ? 1 : 0
+  client_configuration   = talos_machine_secrets.this.client_configuration
+  endpoints              = length(var.client_endpoints) > 0 ? var.client_endpoints : [for k in local.controlplanes : local.endpoints[k]]
+  control_plane_nodes    = [for k in local.controlplanes : local.endpoints[k]]
+  worker_nodes           = [for k, n in var.nodes : local.endpoints[k] if n.role == "worker"]
+  skip_kubernetes_checks = true
+  depends_on             = [talos_machine_bootstrap.seed]
 }
