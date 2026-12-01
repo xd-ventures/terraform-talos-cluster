@@ -29,7 +29,7 @@ PATCH
       --kubernetes-version 1.36.2 --controlplanes 3 --workers 0 --cidr 10.5.0.0/24 \
       --memory-controlplanes 3GiB --cpus-controlplanes 2 --disks virtio:10GiB \
       --talosconfig-destination "$fixture_dir/talosconfig" --config-patch "@$fixture_dir/patch.yaml"
-    sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"
+    sudo chown "$(id -u):$(id -g)" "$KUBECONFIG" "$fixture_dir/talosconfig"
     kubectl wait nodes --all --for=condition=Ready --timeout=3m
     kubectl get nodes -l node-role.kubernetes.io/control-plane -o json | jq -e '.items | length == 3'
     docker run --detach --name "$registry" \
@@ -41,6 +41,8 @@ PATCH
     [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
     kubectl create namespace fabric-benchmark
     kubectl label namespace fabric-benchmark ephemeral-fixture=true pod-security.kubernetes.io/enforce=privileged
+    PATH="$fixture_dir:$PATH" TALOSCONFIG="$fixture_dir/talosconfig" \
+      python3 scripts/benchmark/prepare_identity.py --context "$(kubectl config current-context)"
     sed "s|BENCH_IMAGE_DIGEST|bench.invalid/talos-benchmark@$digest|" scripts/benchmark/fixture.yaml.tmpl |
       kubectl apply -f -
     if ! kubectl -n fabric-benchmark rollout status ds/etcd-benchmark --timeout=4m; then
@@ -80,12 +82,14 @@ PATCH
     if sudo test -d "$state/$name"; then
       sudo "$talosctl" cluster destroy --state "$state" --name "$name"
     fi
-    if sudo test -d "$state/$name" || docker container inspect "$registry" >/dev/null 2>&1; then
+    if sudo test -d "$state/$name" || docker container inspect "$registry" >/dev/null 2>&1 ||
+        sudo pgrep -f "[q]emu-system-.*$state/$name/" >/dev/null ||
+        ip -j address show | jq -e --arg gateway "$gateway" 'any(.[].addr_info[]; .local == $gateway)' >/dev/null; then
       echo "Fixture resources still exist" >&2
       exit 1
     fi
     if [[ -d "$fixture_dir" ]]; then sudo find "$fixture_dir" -depth -delete; fi
-    echo "Fixture state and temporary registry removed."
+    echo "Verified removal of the three guest processes, private bridge, fixture state and temporary registry."
     ;;
   *) exit 2 ;;
 esac

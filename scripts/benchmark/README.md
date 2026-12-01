@@ -4,12 +4,13 @@ Run this on three disposable Talos control-plane nodes. Each member needs a loca
 
 ## Prepare a fixture
 
-Build this directory as a container image, publish it in the e2e registry and record its digest. The runner needs an explicitly selected e2e kubeconfig context. The fixture owner creates a dedicated namespace with `ephemeral-fixture=true` and privileged Pod Security Admission. The helper uses host networking, NET_ADMIN and read-only mounts of just the etcd CA certificate and client keypair. Access to these pods grants control over fixture etcd. Restrict namespace access to the gated fixture runner and destroy the fixture after the experiment.
+Build this directory as a container image, publish it in the e2e registry and record its digest. The runner needs an explicitly selected e2e kubeconfig context. The fixture owner creates a dedicated namespace with `ephemeral-fixture=true` and privileged Pod Security Admission. The helper uses host networking, NET_ADMIN and a read-only Secret containing the etcd CA certificate and client keypair. Set `TALOSCONFIG` to the disposable fixture's client configuration. The preparation command uses its authenticated Talos read API and sends those three files straight to the namespace-scoped Secret. The CA signing key stays on the control plane. Access to these pods grants control over fixture etcd. Restrict namespace access to the gated fixture runner and destroy the fixture after the experiment.
 
 ```bash
 kubectl --context "$E2E_CONTEXT" create namespace fabric-benchmark
 kubectl --context "$E2E_CONTEXT" label namespace fabric-benchmark \
   ephemeral-fixture=true pod-security.kubernetes.io/enforce=privileged
+python3 prepare_identity.py --context "$E2E_CONTEXT"
 sed "s|BENCH_IMAGE_DIGEST|$BENCH_IMAGE_DIGEST|" fixture.yaml.tmpl |
   kubectl --context "$E2E_CONTEXT" apply -f -
 # On either Tailscale arm, give the helper access to the fixture LocalAPI socket.

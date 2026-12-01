@@ -34,16 +34,12 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           volumeMounts:
-            - {name: ca, mountPath: /client/ca.crt, readOnly: true}
-            - {name: cert, mountPath: /client/admin.crt, readOnly: true}
-            - {name: key, mountPath: /client/admin.key, readOnly: true}
+            - {name: client, mountPath: /client, readOnly: true}
             - {name: scratch, mountPath: /scratch}
       volumes:
-        - name: ca
-          hostPath: {path: /system/secrets/etcd/ca.crt, type: File}
-        - name: cert
-          hostPath: {path: /system/secrets/etcd/admin.crt, type: File}
-        - name: key
-          hostPath: {path: /system/secrets/etcd/admin.key, type: File}
+        - name: client
+          secret:
+            secretName: etcd-benchmark-client
+            defaultMode: 0400
         - name: scratch
           emptyDir: {sizeLimit: 64Mi}
