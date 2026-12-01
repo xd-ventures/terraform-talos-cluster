@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: KubeSpan pod network
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/kubespan-pod-network.yml
+      - scripts/benchmark/kubespan*
+      - scripts/benchmark/test_kubespan_paths.py
+      - scripts/benchmark/pod_network.py
+      - scripts/benchmark/pod-network.yaml.tmpl
+      - scripts/benchmark/Dockerfile
+      - modules/talos-core/templates/cilium-install-job.yaml.tftpl
+      - modules/talos-core/variables.tf
+
+permissions:
+  contents: read
+
+jobs:
+  paths:
+    name: Three-node Cilium VXLAN over KubeSpan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/talos-kvm
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_version: 1.11.5
+          tofu_wrapper: false
+
+      - name: Render the module installer and boot three control planes
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/benchmark
+          work="$RUNNER_TEMP/talos-host"
+          mkdir "$work/render"
+          ln -s "$PWD/modules/talos-core/variables.tf" "$work/render/variables.tf"
+          ln -s "$PWD/modules/talos-core/templates/cilium-install-job.yaml.tftpl" "$work/render/installer.tftpl"
+          tofu -chdir="$work/render" console <<'EXPR' | jq -er . > "$work/patch.json"
+          jsonencode({machine={registries={mirrors={"bench.invalid"={endpoints=["http://10.5.0.1:5000"]}}},network={kubespan={enabled=true}}},cluster={allowSchedulingOnControlPlanes=true,discovery={enabled=true,registries={kubernetes={disabled=true},service={endpoint="http://10.5.0.1:3000"}}},network={cni={name="none"}},proxy={disabled=true},inlineManifests=[{name="cilium-install",contents=templatefile("installer.tftpl",{cilium_cli_image=var.cilium_cli_image,cilium_version=var.cilium_version,cilium_settings=["bpf.masquerade=false","bpf.hostLegacyRouting=true"]})}]}})
+          EXPR
+          docker build -t localhost:5000/etcd:fixture scripts/benchmark
+          docker build --target kubespan-observer -t localhost:5000/kubespan:fixture scripts/benchmark
+          # Bind the local discovery registry as soon as the QEMU bridge exists,
+          # so Talos can exchange peer identities during control-plane bootstrap.
+          (
+            deadline=$((SECONDS + 180))
+            until ip -j address show | jq -e 'any(.[].addr_info[]; .local == "10.5.0.1")' >/dev/null; do
+              (( SECONDS < deadline )) || { echo "Guest bridge did not appear" >&2; exit 1; }
+              sleep 1
+            done
+            docker run -d --name ks-discovery --publish 10.5.0.1:3000:3000 \
+              ghcr.io/siderolabs/discovery-service:v1.1.3@sha256:95b5e76bb0cac09f305f14045db2641fea1a1df5a205a30f9459bae49234b09f
+          ) &
+          discovery_pid=$!
+          scripts/hosted/talos-cluster.sh create --talos-version v1.13.5 --workers 0 \
+            --memory-controlplanes 3GiB --config-patch "@$work/patch.json"
+          wait "$discovery_pid"
+
+      - name: Register peers and deploy the network probes
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/talos-host/kubeconfig"
+          export TALOSCONFIG="$RUNNER_TEMP/talos-host/talosconfig"
+          talosctl="$RUNNER_TEMP/talos-host/talosctl"
+          docker run -d --name ks-registry --publish 127.0.0.1:5000:5000 --publish 10.5.0.1:5000:5000 \
+            registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+          curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:5000/v2/ >/dev/null
+          docker push localhost:5000/kubespan:fixture
+          ref=$(docker image inspect localhost:5000/kubespan:fixture --format '{{index .RepoDigests 0}}')
+          digest=${ref##*@}
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          kubectl create namespace fabric-benchmark
+          kubectl label namespace fabric-benchmark ephemeral-fixture=true pod-security.kubernetes.io/enforce=privileged
+          for manifest in kubespan-host pod-network; do
+            sed "s|BENCH_IMAGE_DIGEST|bench.invalid/kubespan@$digest|" "scripts/benchmark/$manifest.yaml.tmpl" | kubectl apply -f -
+          done
+          kubectl -n fabric-benchmark rollout status ds/kubespan-observer --timeout=4m
+          kubectl -n fabric-benchmark rollout status ds/pod-network-benchmark --timeout=4m
+          for node in 10.5.0.{2,3,4}; do
+            deadline=$((SECONDS + 120))
+            until "$talosctl" -e "$node" -n "$node" get kubespanpeerstatuses -o json \
+                | jq -es 'length == 2 and all(.[]; .spec.state == "up")' >/dev/null; do
+              (( SECONDS < deadline )) || { echo "Two current KubeSpan peers required on every member" >&2; exit 1; }
+              sleep 3
+            done
+          done
+
+      - name: Measure all six pod paths
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/talos-host/kubeconfig"
+          python3 scripts/benchmark/pod_network.py --context "$(kubectl config current-context)" \
+            --fabric kubespan --verify-kubespan | tee kubespan-network.json
+          jq -e '(.directions | length == 6 and all(.[];
+            .kubespan.vxlan_inner_pod_echo_observed_on_kubespan and .receiver_mbps > 0 and
+            .tunnel_endpoint_route_interface == "kubespan" and .largest_observed_df_packet_bytes > 0))
+            and (.fragment_counter_deltas | length == 3)' kubespan-network.json
+          cat kubespan-network.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure etcd on the observed KubeSpan peer paths
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/talos-host"
+          export KUBECONFIG="$work/kubeconfig" TALOSCONFIG="$work/talosconfig" PATH="$work:$PATH"
+          context=$(kubectl config current-context)
+          docker push localhost:5000/etcd:fixture
+          ref=$(docker image inspect localhost:5000/etcd:fixture --format '{{index .RepoDigests 0}}')
+          digest=${ref##*@}
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 scripts/benchmark/prepare_identity.py --context "$context"
+          sed "s|BENCH_IMAGE_DIGEST|bench.invalid/etcd@$digest|" scripts/benchmark/fixture.yaml.tmpl | kubectl apply -f -
+          kubectl -n fabric-benchmark rollout status ds/etcd-benchmark --timeout=4m
+          result=0
+          python3 scripts/benchmark/run.py --context "$context" --fabric kubespan --verify-kubespan --profile baseline \
+            > kubespan-etcd.json || result=$?
+          cat kubespan-etcd.json
+          jq -e --argjson code "$result" '.fabric == "kubespan" and .profile == "baseline" and .window_seconds >= 295
+            and .kubespan_paths.directions == 6 and .kubespan_paths.sample_rounds >= 3
+            and (.members | length == 3) and (.passed == ($code == 0))' kubespan-etcd.json
+
+      - name: Destroy guests and verify service cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          for service in ks-discovery ks-registry; do
+            if docker container inspect "$service" >/dev/null 2>&1; then docker rm -f "$service"; fi
+            if docker container inspect "$service" >/dev/null 2>&1; then exit 1; fi
+          done
+          scripts/hosted/talos-cluster.sh destroy
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: success()
+        with:
+          name: kubespan-six-direction-network
+          path: |
+            kubespan-network.json
+            kubespan-etcd.json
+          retention-days: 7

@@ -66,9 +66,6 @@ def observe_paths(fixture, members, initial):
         for pod, status in zip(fixture.pods, initial, strict=True)
     }
     addresses = member_addresses(identities, members)
-    report = {"directions": 6, "sample_rounds": 0}
-    stop = Event()
-
     def sample_from(pod):
         for other, address in addresses.items():
             if other == pod:
@@ -77,12 +74,22 @@ def observe_paths(fixture, members, initial):
             if not direct(local_api(fixture, pod, "/ping?" + query, "POST"), address):
                 raise ValueError("A Tailscale control-plane pair used a relay or failed to prove a direct path")
 
+    with sample_throughout_load(lambda: fixture.each(sample_from), SAMPLE_INTERVAL) as report:
+        yield report
+
+
+@contextmanager
+def sample_throughout_load(observe, interval):
+    """Require every observation before, periodically during, and after the write window."""
+    report = {"directions": 6, "sample_rounds": 0}
+    stop = Event()
+
     def sample():
-        fixture.each(sample_from)
+        observe()
         report["sample_rounds"] += 1
 
     def during_load():
-        while not stop.wait(SAMPLE_INTERVAL):
+        while not stop.wait(interval):
             sample()
 
     sample()

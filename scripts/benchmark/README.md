@@ -48,7 +48,7 @@ kubectl --context "$E2E_CONTEXT" -n fabric-benchmark rollout status ds/pod-netwo
 python3 pod_network.py --context "$E2E_CONTEXT" --fabric tailscale-tun > pod-network.json
 ```
 
-The runner checks Cilium tunnel mode and reads the source agent's BPF ipcache for each remote pod. It queries the host route to that tunnel endpoint. This matters when Kubernetes and Cilium use different node interfaces. The reported VXLAN payload budget is an estimate based on that route MTU, subtracting 50 bytes for an IPv4 outer packet or 70 for IPv6. The separately reported DF size is the largest successful ICMP packet through the pod network, up to the source pod route MTU. Linux policy routing and packet marks can affect the actual outer path. The arm name identifies the operator's selected configuration. The report indicates whether the tunnel endpoint matches the destination node IP and whether its route resolves to a recognized fabric interface.
+The runner checks Cilium tunnel mode and reads the source agent's BPF ipcache for each remote pod. It queries the host route to that tunnel endpoint. This matters when Kubernetes and Cilium use different node interfaces. The reported VXLAN payload budget is an estimate based on that route MTU, subtracting 50 bytes for an IPv4 outer packet or 70 for IPv6. The separately reported DF size is the largest successful ICMP packet through the pod network, up to the source pod route MTU. The KubeSpan arm queries the Talos-marked route to the Cilium tunnel endpoint. Other fabrics can also depend on policy routing or packet marks. The arm name identifies the operator's selected configuration. The report indicates whether the tunnel endpoint matches the destination node IP and whether its route resolves to a recognized fabric interface.
 
 For each of the six directions the runner measures one TCP stream with a two-second warmup and a ten-second measured interval. Fragment and reassembly deltas are host-wide counters spanning the six sequential throughput tests, excluding the MTU probes. Other traffic on those nodes can affect them. Use otherwise idle disposable nodes and retain the result with the corresponding etcd report. The output uses node ordinals and omits IPs and names.
 
@@ -65,3 +65,26 @@ they use the same interface before applying the existing profiles. Each
 profile has a separate criteria report. The artifact and job summary
 retain completed measurements, including measured threshold failures.
 Use the isolated provider fixtures for the cross-provider and NAT verdict.
+
+### KubeSpan transport control
+
+The **KubeSpan pod network** workflow runs three Talos QEMU guests with local
+discovery on the runner bridge and the module's Cilium VXLAN install settings.
+For an IPv4 fixture, deploy the `kubespan-host.yaml.tmpl` observer DaemonSet
+with the `kubespan-observer` image target and add `--verify-kubespan` to the
+pod-network command. The observers need NET_ADMIN to read WireGuard public
+peer fields and NET_RAW to match a single synthetic pod echo on the KubeSpan
+interface. The report retains measurements, member ordinals, per-peer byte deltas,
+and each source and destination host’s fragment-counter change over its
+individual throughput interval. It checks the peer's allowed IPs, handshakes, the marked Talos
+route and VXLAN's inner and outer addresses before timing each direction.
+The hosted bridge exercises single-host transport. Cross-provider paths,
+real NAT and the ADR's deployment-shaped etcd decision require separate runs.
+
+
+On the same KubeSpan fixture, `run.py --fabric kubespan --profile baseline
+--verify-kubespan` uses the ordinary etcd load and disk probes. It matches the
+three advertised etcd member IDs and TLS peer endpoints to the guest observers,
+then checks the expected WireGuard peer and an outgoing TCP packet on that peer
+connection in all six directions before, during, and after the write window.
+The report records completed observation rounds and the measured etcd verdict.

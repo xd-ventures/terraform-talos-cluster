@@ -11,7 +11,8 @@ import math
 import subprocess
 import sys
 
-from run import FABRICS, Fixture
+from kubespan_paths import KubeSpanPathError, KubeSpanPaths
+from run import FABRICS, SELECTOR as HOST_SELECTOR, Fixture
 
 SELECTOR = "app=pod-network-benchmark"
 COUNTERS = ("FragCreates", "FragFails", "FragOKs", "ReasmReqds", "ReasmOKs", "ReasmFails")
@@ -21,8 +22,8 @@ class MeasurementError(ValueError):
     """An operator-readable diagnostic with no infrastructure identifiers."""
 
 
-def route_info(fixture, pod, destination):
-    route = json.loads(fixture.execute(pod, "ip", "-j", "route", "get", destination))[0]
+def route_info(fixture, pod, destination, *selectors):
+    route = json.loads(fixture.execute(pod, "ip", "-j", "route", "get", destination, *selectors))[0]
     link = json.loads(fixture.execute(pod, "ip", "-j", "link", "show", "dev", route["dev"]))[0]
     mtu = int(link["mtu"])
     # The kernel can also cache a smaller per-destination path MTU.
@@ -30,6 +31,19 @@ def route_info(fixture, pod, destination):
     if isinstance(metrics, dict):
         metrics = [metrics]
     return route["dev"], min([mtu, *(int(item["mtu"]) for item in metrics if "mtu" in item)])
+
+
+
+def tunnel_route(fixture, host, endpoint, arm):
+    device, mtu = route_info(fixture, host, endpoint)
+    if arm != "kubespan":
+        return device, mtu, {}
+    # Talos v1.13 marks KubeSpan destinations in nftables before its policy route lookup.
+    plain_device = device
+    device, mtu = route_info(fixture, host, endpoint, "mark", "0x40")
+    if device != "kubespan":
+        raise MeasurementError("The Talos KubeSpan-marked route does not select WireGuard")
+    return device, mtu, {"unmarked_route_selects_kubespan": plain_device == "kubespan"}
 
 
 def tunnel_endpoint(cache, pod_ip):
@@ -117,7 +131,9 @@ def delta(before, after):
     return changes
 
 
-def network_measurements(fixture, arm):
+def network_measurements(fixture, arm, verify_kubespan=False):
+    if verify_kubespan and arm != "kubespan":
+        raise MeasurementError("KubeSpan packet verification requires the kubespan arm")
     config = json.loads(fixture.call("get", "cm", "cilium-config", "-n", "kube-system", "-o", "json"))["data"]
     if config.get("routing-mode") != "tunnel" or config.get("tunnel-protocol") != "vxlan":
         raise MeasurementError("The selected fixture must be running Cilium VXLAN tunneling")
@@ -147,10 +163,13 @@ def network_measurements(fixture, arm):
     measurements = []
     outer_families = set()
     caches = cilium_caches(fixture, nodes)
+    paths = KubeSpanPaths(fixture, [fixture.hosts[n] for n in nodes], route_info) if verify_kubespan else None
     for source, target in pairs:
         _, pod_mtu = route_info(fixture, pods[source], pod_ips[target])
         endpoint = tunnel_endpoint(caches[source], pod_ips[target])
-        device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint)
+        device, fabric_mtu, evidence = tunnel_route(fixture, fixture.hosts[nodes[source]], endpoint, arm)
+        if paths:
+            evidence["kubespan"] = paths.verify(source, target, pods[source], pod_ips[source], pod_ips[target], endpoint)
         outer_version = ip_address(endpoint).version
         outer_families.add(outer_version)
         # Outer IP + UDP + VXLAN + inner Ethernet framing.
@@ -162,7 +181,7 @@ def network_measurements(fixture, arm):
                              "tunnel_endpoint_route_interface": device if device in ("tailscale0", "kubespan") else "other",
                              "tunnel_endpoint_route_mtu_bytes": fabric_mtu,
                              "estimated_vxlan_payload_budget_bytes": fabric_mtu - overhead,
-                             "largest_observed_df_packet_bytes": observed})
+                             "largest_observed_df_packet_bytes": observed, **evidence})
 
     families = outer_families | {ip_address(a).version for a in pod_ips}
 
@@ -171,6 +190,8 @@ def network_measurements(fixture, arm):
 
     before = read_counters()
     for (source, target), measurement in zip(pairs, measurements, strict=True):
+        if paths:
+            pair_before = [counters(fixture, fixture.hosts[nodes[i]], families) for i in (source, target)]
         result = json.loads(fixture.execute(pods[source], "iperf3", "-c", pod_ips[target], "-P", "1",
                                            "-O", "2", "-t", "10", "--connect-timeout", "5000", "-J", timeout=30))
         if result.get("error"):
@@ -180,6 +201,10 @@ def network_measurements(fixture, arm):
         if not math.isfinite(bps) or bps <= 0 or received["seconds"] < 9:
             raise MeasurementError("Incomplete iperf3 observation")
         measurement["receiver_mbps"] = round(bps / 1e6, 3)
+        if paths:
+            for role, index, first in zip(("source", "destination"), (source, target), pair_before, strict=True):
+                last = counters(fixture, fixture.hosts[nodes[index]], families)
+                measurement["kubespan"][f"{role}_fragment_counter_deltas"] = delta(first, last)
 
     return {"selected_fabric": arm, "cilium_tunnel": "vxlan", "directions": measurements,
             "fragment_counter_deltas": [delta(a, b) for a, b in zip(before, read_counters(), strict=True)]}
@@ -189,10 +214,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", required=True, help="dedicated e2e kubectl context")
     parser.add_argument("--fabric", required=True, choices=FABRICS)
+    parser.add_argument("--verify-kubespan", action="store_true", help="verify real IPv4 VXLAN traffic on each KubeSpan peer")
     args = parser.parse_args()
     try:
-        report = network_measurements(Fixture(args.context), args.fabric)
-    except MeasurementError as exc:
+        selector = "app=kubespan-observer" if args.verify_kubespan else HOST_SELECTOR
+        report = network_measurements(Fixture(args.context, selector), args.fabric, args.verify_kubespan)
+    except (MeasurementError, KubeSpanPathError) as exc:
         print(json.dumps({"selected_fabric": args.fabric, "complete": False, "error": str(exc)}))
         return 1
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
