@@ -54,28 +54,39 @@ PATCH
     ;;
   benchmark)
     context=$(kubectl config current-context)
-    result=0
-    python3 scripts/benchmark/run.py --context "$context" --fabric private-network --profile baseline \
-      > benchmark-report.json || result=$?
-    # A slow shared runner can legitimately fail an ADR threshold. Require both the full
-    # measurement and agreement between the one-command verdict and its exit code.
-    jq -e --argjson result "$result" '
-      .profile == "baseline" and .fabric == "private-network" and .window_seconds >= 295
-      and (.fio_fdatasync_p99_ms | length == 3 and all(.[]; . > 0))
-      and (.members | length == 3 and all(.[]; (.passed | type) == "boolean"
-        and .etcd_disk_wal_fsync_duration_seconds_worst_p99_ms > 0
-        and .etcd_disk_backend_commit_duration_seconds_worst_p99_ms > 0
-        and .etcd_network_peer_round_trip_time_seconds_worst_p99_ms > 0))
-      and (.leader_stable | type) == "boolean" and (.etcdctl_check_perf | type) == "boolean"
-      and ((.passed == true and $result == 0) or (.passed == false and $result == 1))' benchmark-report.json
-    cat benchmark-report.json
-    {
-      echo '### Three-control-plane Talos benchmark'
-      echo 'The report contains the measured criteria verdict on the shared runner.'
-      echo '~~~json'
-      cat benchmark-report.json
-      echo '~~~'
-    } >> "$GITHUB_STEP_SUMMARY"
+    profiles=(baseline)
+    interface_args=()
+    if [[ "${BENCHMARK_SERIES:-baseline}" == curve ]]; then
+      profiles+=(metro degraded)
+      peer_device=$(python3 scripts/benchmark/hosted_interface.py "$context")
+      interface_args=(--interface "$peer_device")
+    fi
+    for profile in "${profiles[@]}"; do
+      report=benchmark-report.json
+      if [[ "$profile" != baseline ]]; then report="benchmark-report-$profile.json"; fi
+      candidate="$fixture_dir/candidate-report.json"
+      result=0
+      python3 scripts/benchmark/run.py --context "$context" --fabric private-network --profile "$profile" \
+        "${interface_args[@]}" > "$candidate" || result=$?
+      # A slow shared runner can legitimately fail an ADR threshold. Require both the full
+      # measurement and agreement between the one-command verdict and its exit code.
+      jq -e --argjson result "$result" --arg profile "$profile" '
+        .profile == $profile and .fabric == "private-network" and .window_seconds >= 295
+        and (.fio_fdatasync_p99_ms | length == 3 and all(.[]; . > 0))
+        and (.members | length == 3 and all(.[]; (.passed | type) == "boolean"
+          and .etcd_disk_wal_fsync_duration_seconds_worst_p99_ms > 0
+          and .etcd_disk_backend_commit_duration_seconds_worst_p99_ms > 0
+          and .etcd_network_peer_round_trip_time_seconds_worst_p99_ms > 0))
+        and (.leader_stable | type) == "boolean" and (.etcdctl_check_perf | type) == "boolean"
+        and ((.passed == true and $result == 0) or (.passed == false and $result == 1))' "$candidate"
+      mv "$candidate" "$report"
+      {
+        echo "### Shared-bridge Talos benchmark ($profile)"
+        echo '~~~json'
+        cat "$report"
+        echo '~~~'
+      } >> "$GITHUB_STEP_SUMMARY"
+    done
     ;;
   destroy)
     if docker container inspect "$registry" >/dev/null 2>&1; then
