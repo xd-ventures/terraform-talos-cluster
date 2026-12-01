@@ -50,9 +50,10 @@ python3 scripts/e2e/sweep.py --apply
 Install the Python dependencies from `requirements.txt` in this directory.
 Provide `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `E2E_STATE_BUCKET` and
 the project, OVH and Tailscale OAuth credentials described in SECURITY.md.
-Set the monthly e2e budget and its billing currency using `E2E_BUDGET_LIMIT`
-and `E2E_BUDGET_CURRENCY`. The process exits unsuccessfully on an API
-failure, when current billed usage reaches the threshold, or when more
+Set a finite, positive monthly amount in `E2E_BUDGET_LIMIT` and its billing
+currency in `E2E_BUDGET_CURRENCY`. After any requested cleanup, the gate
+requires a finite, nonnegative billed total in that currency. It exits
+unsuccessfully on an API failure, when usage reaches the threshold, or when more
 than six tagged nodes exist. A failed hourly check opens or updates the
 module issue **Hourly e2e sweep failed**. Billing alarms depend on ingestion delay. Retain immutable
 state versions through the bucket's lifecycle policy.

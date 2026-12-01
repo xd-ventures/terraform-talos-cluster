@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
+import sys
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -47,3 +52,93 @@ class SweepTests(unittest.TestCase):
         api._parse_last_seen.return_value = datetime.fromtimestamp(0, tz=timezone.utc)
         self.assertEqual(sweep.sweep_devices(api, CUTOFF, True), 3)
         api.delete_device.assert_called_once_with(api.get_oauth_token.return_value, "old")
+
+
+class BudgetGateTests(unittest.TestCase):
+    def setUp(self):
+        project = "fixture-test"
+        self.args = SimpleNamespace(ttl_hours=6, max_devices=6, apply=False)
+        env = {"OS_REGION_NAME": "GRA11", "OS_PROJECT_ID": project, "AWS_REGION": "test",
+               "AWS_ENDPOINT_URL_S3": "https://s3.invalid", "E2E_STATE_BUCKET": "fixtures",
+               "TAILSCALE_OAUTH_CLIENT_ID": "test", "TAILSCALE_OAUTH_CLIENT_SECRET": "test",
+               "E2E_BUDGET_CURRENCY": "EUR", "E2E_BUDGET_LIMIT": "1.00"}
+        self.enterContext(patch.dict(os.environ, env, clear=True))
+        providers = {name: Mock() for name in ("boto3", "openstack", "ovh")}
+        self.enterContext(patch.dict(sys.modules, providers))
+        self.cloud = providers["openstack"].connect.return_value
+        self.cloud.current_project_id = project
+        for inventory in (self.cloud.compute.servers, self.cloud.network.ports, self.cloud.network.security_groups,
+                          self.cloud.network.subnets, self.cloud.network.networks, self.cloud.image.images):
+            inventory.return_value = []
+        self.tailnet = self.enterContext(patch.object(sweep, "tailnet_api")).return_value
+        self.tailnet.list_devices.return_value = []
+        self.s3 = providers["boto3"].client.return_value
+        self.objects = self.s3.get_paginator.return_value.paginate
+        self.objects.return_value = []
+        self.usage = providers["ovh"].Client.return_value.raw_call
+        self.response = self.usage.return_value
+        self.response.status_code = 200
+        self.response.json.side_effect = lambda **kwargs: json.loads(self.body, **kwargs)
+        self.body = '{"totalPrice":{"currencyCode":"EUR","value":0}}'
+        self.enterContext(redirect_stdout(StringIO()))
+
+    def blocked(self, message):
+        with self.assertRaises(sweep.SweepFailure) as failure:
+            sweep.main(self.args)
+        self.assertEqual(str(failure.exception), message)
+
+    def test_invalid_budget_refuses_creation(self):
+        for raw in (None, "", " ", "sensitive-invalid-input", "1__00", "0", "-0", "-1", "NaN", "sNaN", "Infinity", "-Infinity"):
+            with self.subTest(raw=raw):
+                if raw is None:
+                    os.environ.pop("E2E_BUDGET_LIMIT", None)
+                else:
+                    os.environ["E2E_BUDGET_LIMIT"] = raw
+                self.blocked("invalid e2e budget limit")
+
+    def test_invalid_billed_values_refuse_creation(self):
+        self.body = '{"totalPrice":{"currencyCode":"EUR"}}'
+        self.blocked("invalid billed amount")
+        for raw in (None, True, [], "", "sensitive-invalid-input", "1__00", -1, "NaN", "sNaN", "Infinity", "-Infinity"):
+            with self.subTest(raw=raw):
+                self.body = json.dumps({"totalPrice": {"currencyCode": "EUR", "value": raw}})
+                self.blocked("invalid billed amount")
+        for self.body in ("invalid private response", "{}", '{"totalPrice":null}'):
+            self.blocked("invalid e2e billing response")
+        self.response.status_code = 503
+        self.blocked("e2e billing query failed")
+
+    def test_exact_decimal_threshold_and_currency(self):
+        # Numeric JSON must reach the comparison before binary rounding.
+        for amount in ("0", "0.99999999999999999999"):
+            self.body = '{"totalPrice":{"currencyCode":"EUR","value":' + amount + '}}'
+            sweep.main(self.args)
+        for amount in ("1.000", "1.00000000000000000001"):
+            self.body = '{"totalPrice":{"currencyCode":"EUR","value":' + amount + '}}'
+            self.blocked("e2e billing threshold reached")
+        for currency in ("USD", "", None):
+            if currency is None:
+                del os.environ["E2E_BUDGET_CURRENCY"]
+            else:
+                os.environ["E2E_BUDGET_CURRENCY"] = currency
+            self.blocked("billing currency does not match the configured budget")
+
+    def test_hourly_cleanup_precedes_invalid_budget_rejection(self):
+        self.args.apply = True
+        os.environ["E2E_BUDGET_LIMIT"] = "NaN"
+        instance = SimpleNamespace(project_id="fixture-test", tags=["talos-e2e", OLD])
+        self.cloud.compute.servers.side_effect = [[instance], []]
+        self.tailnet.list_devices.return_value = [
+            {"hostname": OLD + "-cp1", "tags": ["tag:e2e-cp"], "lastSeen": "old", "id": "test"}]
+        self.tailnet._parse_last_seen.return_value = datetime.fromtimestamp(0, tz=timezone.utc)
+        self.objects.return_value = [{"Contents": [{"Key": f"fixtures/GRA11/{OLD}/terraform.tfstate",
+                                                    "LastModified": datetime.fromtimestamp(0, tz=timezone.utc)}]}]
+        calls = Mock()
+        calls.attach_mock(self.cloud.compute.delete_server, "cloud")
+        calls.attach_mock(self.tailnet.delete_device, "device")
+        calls.attach_mock(self.s3.delete_object, "state")
+        calls.attach_mock(self.usage, "usage")
+        self.blocked("invalid e2e budget limit")
+        self.assertEqual([name for name, _, _ in calls.mock_calls if "." not in name],
+                         ["cloud", "device", "state", "usage"])
+        self.usage.assert_called_once_with("GET", "/cloud/project/fixture-test/usage/current")
