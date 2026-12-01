@@ -64,13 +64,9 @@ spec:
           command:
             - /bin/sh
             - -ec
-            # Install-or-upgrade (#289): a raw `cilium install` errors against
-            # an existing installation, so every inline-manifest change and
-            # every reboot used to produce a failed Job and leaked RBAC.
-            # Fresh bootstrap still takes the battle-tested install path first;
-            # re-runs detect the existing release and reconcile via upgrade
-            # (which also makes Renovate image/version bumps roll out live,
-            # restoring the ADR-0013 path).
+            # Helm stores release records as labelled Secrets. Query that state
+            # before choosing the CLI operation. Both CLI generations support
+            # these commands but their release-already-exists diagnostics differ.
             - |
               set -u
               set -- \
@@ -95,18 +91,13 @@ spec:
               # absent (no CRDs installed — reintroduce with the ingress
               # milestone). --version pins the chart so upgrades are
               # deterministic instead of following the CLI's embedded default.
-              echo "Attempting cilium install..."
-              if out=$(cilium install "$@" 2>&1); then
-                echo "$out"
-                echo "Fresh install complete."
-              elif echo "$out" | grep -q "cannot re-use a name"; then
-                echo "$out"
+              releases=$(kubectl -n kube-system get secrets -l owner=helm,name=cilium -o name)
+              if [ -n "$releases" ]; then
                 echo "Existing installation detected - reconciling via cilium upgrade..."
                 exec cilium upgrade "$@"
-              else
-                echo "$out" >&2
-                exit 1
               fi
+              cilium install "$@"
+              echo "Fresh install complete."
 ---
 # Post-install cleanup: delete the cluster-admin CRB and ServiceAccount
 # to eliminate the lingering privilege escalation path.
@@ -139,9 +130,18 @@ spec:
       containers:
         - name: cleanup
           image: ${cilium_cli_image}
+          # Cleanup must reach the host API even if Cilium failed to install.
+          env:
+            - name: KUBERNETES_SERVICE_HOST
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.podIP
+            - name: KUBERNETES_SERVICE_PORT
+              value: "6443"
           command:
             - /bin/sh
-            - -c
+            - -ec
             - |
               echo "Waiting for cilium-install Job to complete..."
               while true; do
@@ -158,8 +158,11 @@ spec:
                 fi
                 sleep 10
               done
-              echo "Deleting ClusterRoleBinding cilium-install..."
-              kubectl delete clusterrolebinding cilium-install --ignore-not-found
-              echo "Deleting ServiceAccount cilium-install..."
-              kubectl delete serviceaccount cilium-install -n kube-system --ignore-not-found
-              echo "Cleanup complete."
+              # Deleting our binding revokes the cleanup Pod's permission to
+              # delete its ServiceAccount. Make the account a dependent first.
+              binding_uid=$(kubectl get clusterrolebinding cilium-install -o jsonpath='{.metadata.uid}')
+              test -n "$binding_uid"
+              kubectl -n kube-system patch serviceaccount cilium-install --type=merge \
+                -p "{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"rbac.authorization.k8s.io/v1\",\"kind\":\"ClusterRoleBinding\",\"name\":\"cilium-install\",\"uid\":\"$binding_uid\"}]}}"
+              kubectl delete clusterrolebinding cilium-install --cascade=background --wait=false
+              echo "Revoked installer access and queued its ServiceAccount for garbage collection."
