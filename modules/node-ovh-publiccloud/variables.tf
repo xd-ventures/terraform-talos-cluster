@@ -71,3 +71,14 @@ variable "tags" {
   type        = set(string)
   default     = []
 }
+
+variable "zone" {
+  description = "Provider-qualified site shared by this regional adapter's nodes, for example ovh-gra. Leave unset to omit topology labels."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.zone == null ? true : can(regex("^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$", var.zone))
+    error_message = "Use a lowercase Kubernetes label value of up to 63 characters."
+  }
+}

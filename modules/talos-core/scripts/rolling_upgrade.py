@@ -21,7 +21,7 @@ def main():
         return subprocess.run(
             ["talosctl", "--talosconfig", os.environ.get("TALOSCONFIG", "./talosconfig"),
              "--nodes", node["address"], "--endpoints", node["address"], *args],
-            stdout=subprocess.PIPE, text=True, check=True, timeout=minutes * 60 + 15,
+            capture_output=True, text=True, check=True, timeout=minutes * 60 + 15,
         ).stdout
 
     def matches(node):
@@ -49,14 +49,18 @@ def main():
         talos(controlplanes[0], *args)
 
     # A failed identity/version read aborts before changing the first node.
-    pending = [node for node in nodes.values() if not matches(node)]
     print("TAP version 13", flush=True)
+    try:
+        pending = [node for node in nodes.values() if not matches(node)]
+    except (subprocess.SubprocessError, OSError, ValueError):
+        print("Bail out! Unable to read the installed version and schematic", flush=True)
+        raise
     print(f"1..{len(pending)}" if pending else "1..0 # SKIP all nodes already match", flush=True)
     if not pending:
         return
-    healthy()
     count = 0
     try:
+        healthy()
         # Keep a remaining worker available when the worker pool has >1 node.
         pending_workers = [n for n in pending if n["role"] == "worker"]
         width = min(3, max(1, len(workers) - 1))

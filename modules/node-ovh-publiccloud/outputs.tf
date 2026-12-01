@@ -18,3 +18,8 @@ output "replace_trigger_ids" {
   value       = { for key, generation in terraform_data.generation : key => generation.id }
   sensitive   = true
 }
+
+output "topology_labels" {
+  description = "Labels by node key, available before config rendering and instance creation."
+  value       = { for key in keys(var.nodes) : key => var.zone == null ? {} : { "topology.kubernetes.io/zone" = var.zone } }
+}

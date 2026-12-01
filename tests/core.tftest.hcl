@@ -73,3 +73,38 @@ run "reject_worker_seed" {
   variables { bootstrap_node = "worker" }
   expect_failures = [talos_machine_bootstrap.seed]
 }
+
+run "render_control_plane_tuning" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables {
+    pod_network_cidr              = "10.80.0.0/16"
+    service_network_cidr          = "10.81.0.0/16"
+    etcd_advertised_subnets       = ["192.0.2.0/24"]
+    etcd_listen_subnets           = ["192.0.2.0/24"]
+    etcd_extra_args               = { "heartbeat-interval" = "150", "election-timeout" = "1500" }
+    kubelet_node_ip_valid_subnets = ["192.0.2.0/24"]
+  }
+  assert {
+    condition = jsonencode(yamldecode(data.talos_machine_configuration.node["cp"].config_patches[1]).cluster.etcd) == jsonencode({
+      advertisedSubnets = ["192.0.2.0/24"], listenSubnets = ["192.0.2.0/24"],
+      extraArgs         = { "heartbeat-interval" = "150", "election-timeout" = "1500" }
+    }) && !can(yamldecode(data.talos_machine_configuration.node["worker"].config_patches[1]).cluster.etcd)
+    error_message = "The generated etcd settings must apply only to control planes."
+  }
+  assert {
+    condition = alltrue([for k in ["cp", "worker"] :
+      yamldecode(data.talos_machine_configuration.node[k].config_patches[1]).machine.kubelet.nodeIP.validSubnets[0] == "192.0.2.0/24" &&
+      yamldecode(data.talos_machine_configuration.node[k].config_patches[1]).cluster.network.podSubnets[0] == "10.80.0.0/16" &&
+      yamldecode(data.talos_machine_configuration.node[k].config_patches[1]).cluster.network.serviceSubnets[0] == "10.81.0.0/16"
+    ])
+    error_message = "Worker and control-plane configs must render the same subnet pins and cluster CIDRs."
+  }
+}
+
+run "reject_out_of_range_cluster_id" {
+  command = plan
+  module { source = "./modules/talos-core" }
+  variables { cluster_id = 256 }
+  expect_failures = [var.cluster_id]
+}

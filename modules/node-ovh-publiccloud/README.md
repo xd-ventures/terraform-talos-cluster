@@ -45,6 +45,12 @@ The [boot spike](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/314
 validated metadata and image format in GRA11. Three-node acceptance is tracked
 in [the adapter issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/330).
 
+## Scheduler topology
+
+Pass one provider-qualified site per regional adapter, such as `zone = "ovh-gra"`. Wire `topology_labels[key]` into the corresponding core node's `topology_labels`. Each node receives `topology.kubernetes.io/zone` via its machine config. For multiple providers in the same city, use separate provider-qualified values. Leaving the site unset emits an empty label map.
+
+A stateless replicated workload can set `topologySpreadConstraints` with that topology key, `maxSkew: 1` and `whenUnsatisfiable: ScheduleAnyway` while a second site is unavailable. Use `DoNotSchedule` only if loss of replica capacity is preferable to co-location. Topology-aware Service routing can prefer a nearby ready endpoint. Keep a node-local PV's workload on its owning node. ADR-0018 restricts synchronous replicated storage to workers sharing a low-latency, same-provider network.
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
@@ -96,6 +102,7 @@ No modules.
 | <a name="input_external_network_name"></a> [external\_network\_name](#input\_external\_network\_name) | OVH regional network providing public underlay addresses. | `string` | `"Ext-Net"` | no |
 | <a name="input_private_network_cidr"></a> [private\_network\_cidr](#input\_private\_network\_cidr) | Optional IPv4 subnet for the provider-private comparison arm. Use a range distinct from pod, service, and tailnet ranges. | `string` | `null` | no |
 | <a name="input_tags"></a> [tags](#input\_tags) | Ownership and expiry tags for the fixture sweeper. | `set(string)` | `[]` | no |
+| <a name="input_zone"></a> [zone](#input\_zone) | Provider-qualified site shared by this regional adapter's nodes, for example ovh-gra. Leave unset to omit topology labels. | `string` | `null` | no |
 
 ## Outputs
 
@@ -104,4 +111,5 @@ No modules.
 | <a name="output_provisioned_handles"></a> [provisioned\_handles](#output\_provisioned\_handles) | Per-node Nova instance IDs. Wait on this output before bootstrap. |
 | <a name="output_public_ips"></a> [public\_ips](#output\_public\_ips) | IPv4 underlay addresses allocated before Nova consumes machine configs. |
 | <a name="output_replace_trigger_ids"></a> [replace\_trigger\_ids](#output\_replace\_trigger\_ids) | Per-node installation generation, available before config injection and key creation. |
+| <a name="output_topology_labels"></a> [topology\_labels](#output\_topology\_labels) | Labels by node key, available before config rendering and instance creation. |
 <!-- END_TF_DOCS -->
