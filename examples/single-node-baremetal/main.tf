@@ -7,6 +7,7 @@ locals {
 }
 
 module "node" {
+  providers             = { ovh = ovh }
   source                = "../../modules/node-ovh-baremetal"
   hostname              = local.hostname
   ovh_subsidiary        = var.ovh_subsidiary
@@ -17,6 +18,7 @@ module "node" {
 }
 
 module "core" {
+  providers         = { talos = talos, tailscale = tailscale }
   source            = "../.."
   cluster_name      = local.hostname
   cluster_endpoint  = var.cluster_endpoint

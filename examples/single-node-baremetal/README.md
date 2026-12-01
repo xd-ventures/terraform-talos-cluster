@@ -10,6 +10,9 @@ Use the same extension order, kernel args, versions, pool label, volume patches 
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.6.0 |
+| <a name="requirement_ovh"></a> [ovh](#requirement\_ovh) | ~> 2.10 |
+| <a name="requirement_tailscale"></a> [tailscale](#requirement\_tailscale) | >= 0.29.0, < 1.0 |
+| <a name="requirement_talos"></a> [talos](#requirement\_talos) | ~> 0.12.0 |
 
 ## Providers
 
