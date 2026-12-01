@@ -5,14 +5,17 @@ name: Cilium installer image
 on:
   workflow_dispatch:
   pull_request:
-    paths: &inputs
+    paths:
       - images/cilium-installer/**
       - modules/talos-core/templates/cilium-install-job.yaml.tftpl
       - modules/talos-core/variables.tf
       - .github/workflows/cilium-installer-image.yml
   push:
     branches: [main]
-    paths: *inputs
+    # A consumer/default digest update must not rebuild the tag it just pinned.
+    paths:
+      - images/cilium-installer/**
+      - .github/workflows/cilium-installer-image.yml
 
 permissions:
   contents: read
@@ -33,7 +36,7 @@ jobs:
           - {arch: arm64, runner: ubuntu-24.04-arm, cli: current}
           - {arch: amd64, runner: ubuntu-24.04, cli: legacy}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -70,7 +73,7 @@ jobs:
       - name: Save the tested image
         if: matrix.cli == 'current' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: docker save cilium-installer:test -o "$RUNNER_TEMP/installer.tar"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: matrix.cli == 'current' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: installer-${{ matrix.arch }}
