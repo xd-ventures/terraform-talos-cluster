@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: Cilium installer image
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &inputs
+      - images/cilium-installer/**
+      - modules/talos-core/templates/cilium-install-job.yaml.tftpl
+      - modules/talos-core/variables.tf
+      - .github/workflows/cilium-installer-image.yml
+  push:
+    branches: [main]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cilium-installer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and verify the native tools
+        run: |
+          set -euo pipefail
+          docker build -t cilium-installer:test images/cilium-installer
+          docker run --rm --read-only --tmpfs /tmp --cap-drop=ALL \
+            --security-opt no-new-privileges cilium-installer:test sh -ec '
+              test "$(id -u)" -eq 65532
+              test -r /etc/ssl/certs/ca-certificates.crt
+              sleep 0
+              cilium version --client
+              kubectl version --client
+            '
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_wrapper: false
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: cilium-installer-check
+          node_image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+      - name: Exercise install, existing-release upgrade and RBAC cleanup
+        run: images/cilium-installer/test-jobs.sh cilium-installer:test
+      - name: Save the tested image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save cilium-installer:test -o "$RUNNER_TEMP/installer.tar"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: installer-${{ matrix.arch }}
+          path: ${{ runner.temp }}/installer.tar
+          retention-days: 1
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: ${{ runner.temp }}/tested
+      - name: Publish the verified platform digests
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/talos-cilium-installer"
+          digests=()
+          for arch in amd64 arm64; do
+            docker load -i "$RUNNER_TEMP/tested/installer-$arch/installer.tar"
+            test "$(docker inspect cilium-installer:test --format '{{.Architecture}}')" = "$arch"
+            ref="$image:$GITHUB_SHA-$arch"
+            docker tag cilium-installer:test "$ref"
+            docker push "$ref"
+            digests+=("$(docker inspect "$ref" --format '{{index .RepoDigests 0}}')")
+          done
+          docker buildx imagetools create --tag "$image:1" "${digests[@]}"
+          docker buildx imagetools inspect "$image:1"
