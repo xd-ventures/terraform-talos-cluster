@@ -30,13 +30,21 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
           TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
+          OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+          TAILNET_DNS_LABEL: ${{ secrets.TAILNET_DNS_LABEL }}
+          TAILSCALE_CI_CLIENT_ID: ${{ secrets.TAILSCALE_CI_CLIENT_ID }}
+          TAILSCALE_CI_CLIENT_SECRET: ${{ secrets.TAILSCALE_CI_CLIENT_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
           for name in OVH_APPLICATION_KEY OVH_APPLICATION_SECRET OVH_CONSUMER_KEY \
               OS_AUTH_URL OS_PROJECT_ID OS_USERNAME OS_PASSWORD E2E_STATE_BUCKET \
               AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TAILSCALE_OAUTH_CLIENT_ID \
-              TAILSCALE_OAUTH_CLIENT_SECRET; do
+              TAILSCALE_OAUTH_CLIENT_SECRET OVH_ENDPOINT OS_REGION_NAME AWS_REGION AWS_ENDPOINT_URL_S3 \
+              TAILNET_DNS_LABEL TAILSCALE_CI_CLIENT_ID TAILSCALE_CI_CLIENT_SECRET; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing environment secret $name"
               exit 1

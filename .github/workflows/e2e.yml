@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           case "$EVENT" in
             pull_request)
-              permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission)
+              permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .role_name)
               [[ "$permission" == admin || "$permission" == maintain ]]
               gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -Fxq run-e2e
               task=install ;;

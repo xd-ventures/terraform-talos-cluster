@@ -79,3 +79,14 @@ fixture devices, and listing/deleting objects in the fixture state prefix.
 Grant its S3 identity explicit access to that prefix. This job has its own
 concurrency group so waiting deployments cannot hold up expiry. Its default
 six-hour TTL exceeds the two-hour lifetime of a running fixture.
+
+For cleanup, use a project-bound OpenStack application credential with
+access rules permitting inventory and deletes for the tagged fixture
+resource classes. Verify a fixture create request is denied before enabling
+the schedule. If the cloud does not support creation-denying access rules
+for that identity, keep the unattended job disabled until an equivalent
+restriction is available. The read-only OVH billing key should grant only
+GET on the dedicated project's usage endpoint. Scope the cleanup S3 key
+to list and delete under the regional fixtures prefix and grant no state
+writes. Limit device management to the separate fixture tailnet. Confirm
+that the cleanup identity cannot access resources in the persistent project.
