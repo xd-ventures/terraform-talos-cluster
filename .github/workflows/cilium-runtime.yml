@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: Talos Cilium runtime
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/cilium-runtime.yml
+      - modules/talos-core/templates/cilium-install-job.yaml.tftpl
+      - modules/talos-core/variables.tf
+      - scripts/e2e/cilium_capabilities.py
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Cilium process capabilities on a disposable Talos VM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GUEST: cir
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_version: 1.11.5
+          tofu_wrapper: false
+
+      - name: Prepare disposable Talos host
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm
+          install -d -m 700 "$RUNNER_TEMP/cir/render"
+          curl --retry 3 -fsSL https://github.com/siderolabs/talos/releases/download/v1.13.5/talosctl-linux-amd64 \
+            -o "$RUNNER_TEMP/cir/talosctl"
+          echo "cb12209727c0c4d57d74c0595f34d441ba491421e1d3c8a5142ed91028a20232  $RUNNER_TEMP/cir/talosctl" | sha256sum --check
+          chmod 755 "$RUNNER_TEMP/cir/talosctl"
+
+      - name: Render the module's Cilium install and boot the guest
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/cir"
+          export KUBECONFIG="$work/kubeconfig"
+          ln -s "$PWD/modules/talos-core/variables.tf" "$work/render/variables.tf"
+          ln -s "$PWD/modules/talos-core/templates/cilium-install-job.yaml.tftpl" "$work/render/installer.tftpl"
+          tofu -chdir="$work/render" console <<'EXPR' | jq -er . > "$work/patch.json"
+          jsonencode({cluster={allowSchedulingOnControlPlanes=true,network={cni={name="none"}},proxy={disabled=true},inlineManifests=[{name="cilium-install",contents=templatefile("installer.tftpl",{cilium_cli_image=var.cilium_cli_image,cilium_version=var.cilium_version,cilium_settings=["operator.replicas=1"]})}]}})
+          EXPR
+          sudo env KUBECONFIG="$KUBECONFIG" "$work/talosctl" cluster create qemu \
+            --name "$GUEST" --state "$work/state" --presets disk-image --talos-version v1.13.5 \
+            --kubernetes-version 1.36.2 --controlplanes 1 --workers 0 --cidr 10.5.0.0/24 \
+            --memory-controlplanes 5GiB --cpus-controlplanes 2 --disks virtio:14GiB \
+            --talosconfig-destination "$work/talosconfig" --config-patch "@$work/patch.json"
+          sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"
+
+      - name: Check the real init container, agent process and Pod network
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/cir/kubeconfig"
+          kubectl wait --for=condition=Ready nodes --all --timeout=3m
+          kubectl -n kube-system rollout status ds/cilium --timeout=6m
+          PYTHONPATH=scripts/e2e python3 - <<'PY'
+          import json
+          import subprocess
+          from cilium_capabilities import check_fixture
+
+          def execute(label, argv, *, capture):
+              return subprocess.run(argv, check=True, capture_output=capture, text=True, timeout=60).stdout
+
+          nodes = json.loads(subprocess.check_output(["kubectl", "get", "nodes", "-o", "json"]))["items"]
+          if len(nodes) != 1:
+              raise RuntimeError("expected one disposable VM")
+          check_fixture(execute, {nodes[0]["metadata"]["name"]})
+          PY
+          kubectl run dns-test --image=registry.k8s.io/e2e-test-images/dnsutils:1.3 --restart=Never \
+            --command -- nslookup kubernetes.default.svc.cluster.local
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/dns-test --timeout=3m
+
+      - name: Destroy the fixture and verify cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/cir"
+          state="$work/state"
+          if sudo test -d "$state/$GUEST"; then
+            sudo "$work/talosctl" cluster destroy --state "$state" --name "$GUEST"
+          fi
+          if sudo test -d "$state/$GUEST" || sudo pgrep -f "[q]emu-system-.*$state/$GUEST/" >/dev/null ||
+              ip -j address show | jq -e 'any(.[].addr_info[]; .local == "10.5.0.1")' >/dev/null; then
+            echo "Guest, state or fixture bridge still exists" >&2
+            exit 1
+          fi
+          if [[ -d "$work" ]]; then sudo find "$work" -depth -delete; fi

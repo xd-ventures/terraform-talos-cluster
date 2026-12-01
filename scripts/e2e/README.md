@@ -71,3 +71,9 @@ criteria used by the fabric benchmark. Missing series and counter resets
 fail the check.
 
 A failed scheduled upgrade opens the module issue **Nightly Talos upgrade failed**. Later failed runs add one link each to the same issue. A failed rerun uses the original run link. If the issue was closed, the next failure reopens it. The reporting job runs on the default branch with issue-writing permission and receives no fixture credentials.
+
+The **Talos Cilium runtime** workflow also boots a disposable metal-image QEMU
+guest. It renders the module's Cilium install Job and checks the admitted
+containers, PID 1 masks, and DNS using a real Pod. This supplies a repeatable
+Talos control when isolated OVH access is unavailable. Use the protected
+Public Cloud workflow to verify the OpenStack image and provider network.
