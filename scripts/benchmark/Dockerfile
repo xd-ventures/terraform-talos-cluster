@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -o /out/benchmark ./tools/benchmark
 RUN cd etcdctl && CGO_ENABLED=0 go build -o /out/etcdctl .
 
 FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-RUN apk add --no-cache bash curl fio iproute2-tc util-linux
+RUN apk add --no-cache bash curl fio iperf3 iproute2 iproute2-tc iputils util-linux
 COPY --from=build /out/ /usr/local/bin/
 COPY netem.sh /tools/netem.sh
 CMD ["sleep", "infinity"]

@@ -17,6 +17,7 @@ from tailscale_paths import observe_paths
 
 NAMESPACE = "fabric-benchmark"
 SELECTOR = "app=etcd-benchmark"
+FABRICS = ("tailscale-tun", "tailscale-netstack", "kubespan", "private-network")
 ENDPOINT = "https://127.0.0.1:2379"
 TLS = ["--cacert", "/client/ca.crt", "--cert", "/client/admin.crt", "--key", "/client/admin.key"]
 # Per-sender impairment. Each RTT traverses two shaped interfaces.
@@ -33,7 +34,8 @@ class Fixture:
         items = json.loads(self.call("get", "pod", "-l", SELECTOR, "-o", "json"))["items"]
         if len(items) != 3 or len({p["spec"]["nodeName"] for p in items}) != 3:
             raise ValueError("Expected three benchmark pods on distinct fixture nodes")
-        self.pods = sorted(p["metadata"]["name"] for p in items)
+        self.hosts = {p["spec"]["nodeName"]: p["metadata"]["name"] for p in items}
+        self.pods = sorted(self.hosts.values())
 
     def call(self, *args, timeout=60):
         return subprocess.run([*self.kubectl, *args], check=True, capture_output=True,
@@ -116,7 +118,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", required=True, help="dedicated e2e kubectl context")
     parser.add_argument("--profile", choices=PROFILES, default="baseline")
-    parser.add_argument("--fabric", choices=("tailscale-tun", "tailscale-netstack", "kubespan", "private-network"),
+    parser.add_argument("--fabric", choices=FABRICS,
                         default="tailscale-tun", help="fabric under measurement")
     parser.add_argument("--interface", help="fixture peer-path egress interface for shaped profiles")
     args = parser.parse_args()
