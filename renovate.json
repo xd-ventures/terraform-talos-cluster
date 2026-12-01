@@ -38,6 +38,13 @@
   ],
   "packageRules": [
     {
+      "description": "Keep the bootstrap kubectl client on the supported Kubernetes minor. Patch and digest updates remain automatic.",
+      "matchPackageNames": ["registry.k8s.io/kubectl"],
+      "matchFileNames": ["images/cilium-installer/Dockerfile"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
+    },
+    {
       "description": "talos_version / kubernetes_version move in lockstep with the Talos support matrix and are bumped manually, never by Renovate (ADR-0016 decision 8, #269 lesson). Explicit rule so a preset refresh cannot resurrect them.",
       "matchPackageNames": [
         "siderolabs/talos",
