@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-# Inventory source packages recognized by Trivy and the exact native Cilium
-# installer images selected by the module. Attach all three files to releases.
+# Attach the source and native-image SBOMs and the release declaration inventory.
 name: SBOM Generation
 
 on:
@@ -10,10 +9,14 @@ on:
     branches: [main]
   pull_request:
     paths:
-      - .github/workflows/sbom.yml
+      - '**/*.tf'
+      - '**/*.tf.json'
+      - '.github/workflows/**'
+      - '**/action.yml'
+      - '**/action.yaml'
+      - .pre-commit-config.yaml
       - scripts/installer_sbom.py
-      - variables.tf
-      - modules/talos-core/variables.tf
+      - 'scripts/release_inventory/**'
   release:
     types: [published]
   workflow_dispatch:
@@ -56,6 +59,16 @@ jobs:
             --output sbom-output/repo.cdx.json \
             --list-all-pkgs
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Release declaration inventory
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r scripts/release_inventory/requirements.txt
+          python -B -m unittest discover -s scripts/release_inventory
+          python -B scripts/release_inventory/generate.py sbom-output/declarations.json
+
       - name: Installer SBOMs for both native platforms
         run: python3 scripts/installer_sbom.py sbom-output
 
@@ -78,8 +91,8 @@ jobs:
         with:
           name: sbom
           path: sbom-output
-      - name: Attach each SBOM to the published release
+      - name: Attach inventories to the published release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" sbom-output/*.cdx.json --clobber
+        run: gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" sbom-output/*.cdx.json sbom-output/declarations.json --clobber
