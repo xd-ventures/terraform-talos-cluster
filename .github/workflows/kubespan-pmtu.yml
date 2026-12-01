@@ -7,8 +7,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/kubespan-pmtu.yml
-      - scripts/hosted/kubespan_route.py
-      - scripts/hosted/test_kubespan_route.py
+      - scripts/diagnostics/kubespan_route.py
+      - scripts/diagnostics/test_kubespan_route.py
 
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
       - name: Render the module installer and boot three control planes
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s scripts/hosted -p test_kubespan_route.py
+          python3 -m unittest discover -s scripts/diagnostics -p test_kubespan_route.py
           work="$RUNNER_TEMP/talos-host"
           mkdir "$work/render"
           ln -s "$PWD/modules/talos-core/variables.tf" "$work/render/variables.tf"
@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           export KUBECONFIG="$RUNNER_TEMP/talos-host/kubeconfig"
-          python3 scripts/hosted/kubespan_route.py | tee endpoint-routes.json
+          python3 scripts/diagnostics/kubespan_route.py | tee endpoint-routes.json
 
       - name: Destroy guests and verify service cleanup
         if: always()

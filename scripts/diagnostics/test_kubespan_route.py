@@ -6,10 +6,17 @@ from ipaddress import IPv4Address
 import struct
 import unittest
 
-from kubespan_route import decode_events, route_summary
+from kubespan_route import decode_events, ping_report, route_summary
 
 
 class RouteEvidenceTests(unittest.TestCase):
+    def test_iputils_distinguishes_received_and_local_mtu_errors(self):
+        received = ping_report("Frag needed and DF set (mtu = 1420)")
+        local = ping_report("local error: message too long, mtu=1420")
+        self.assertEqual(received, {"frag_needed": True, "message_too_long": False, "reported_mtu": 1420})
+        self.assertEqual(local, {"frag_needed": False, "message_too_long": True, "reported_mtu": 1420})
+        self.assertIsNone(ping_report("1 received")["reported_mtu"])
+
     def test_exception_is_distinct_from_route_metric(self):
         base = {"dev": "eth0", "dst": "10.5.0.0/24"}
         resolved = {"dev": "eth0", "expires": 581, "metrics": [{"mtu": 1420}]}

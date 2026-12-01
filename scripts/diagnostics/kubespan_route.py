@@ -90,6 +90,17 @@ def decode_events(data, observer, addresses, guest_start):
     return events
 
 
+def ping_report(output):
+    """Retain the reported MTU without storing addresses from the diagnostic."""
+    output = output.lower()
+    match = re.search(r"\bmtu\s*[=:]\s*(\d+)\b", output)
+    return {
+        "message_too_long": "message too long" in output,
+        "frag_needed": "frag needed" in output or "fragmentation needed" in output,
+        "reported_mtu": int(match.group(1)) if match else None,
+    }
+
+
 def diagnose():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise ValueError("This diagnosis requires the disposable hosted Talos harness")
@@ -186,14 +197,12 @@ def diagnose():
                     probe_start = time.monotonic()
                     result = subprocess.run([*BASE, "exec", pods[s], "--", *args], capture_output=True, text=True, timeout=8)
                     _, after = snapshot("immediately-after-" + name)
-                    output = (result.stdout + result.stderr).lower()
-                    reported = re.search(r"mtu[= :] +(\d+)|mtu=(\d+)", output)
-                    probes.append({"source": s + 1, "target": t + 1, "control": name,
-                                   "runner_seconds": round(probe_start - started, 3), "ipv4_bytes": packet_size,
-                                   "message_too_long": "message too long" in output,
-                                   "frag_needed": "frag needed" in output or "fragmentation needed" in output,
-                                   "reported_mtu": next((int(v) for v in reported.groups() if v), None) if reported else None,
-                                   "exit": result.returncode, "before": before[s,t], "after": after[s,t]})
+                    probes.append({
+                        "source": s + 1, "target": t + 1, "control": name,
+                        "runner_seconds": round(probe_start - started, 3), "ipv4_bytes": packet_size,
+                        "exit": result.returncode, "before": before[s, t], "after": after[s, t],
+                        **ping_report(result.stdout + result.stderr),
+                    })
             for _ in range(4):
                 peers, routes = snapshot("post-controls")
                 time.sleep(1)
