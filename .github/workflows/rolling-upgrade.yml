@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: Talos rolling upgrade integration
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/rolling-upgrade.yml"
+      - ".github/actions/talos-kvm/**"
+      - "scripts/hosted/**"
+      - "modules/talos-core/scripts/rolling_upgrade.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rolling-upgrade-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/talos-kvm
+      - name: Boot the N-1 control planes and workers
+        run: |
+          scripts/hosted/talos-cluster.sh create --talos-version v1.13.4 --workers 3 \
+            --memory-controlplanes 2304MiB --memory-workers 1280MiB --cpus-workers 1
+      - name: Observe the real rolling upgrades and quorum writes
+        run: |
+          git hash-object modules/talos-core/scripts/rolling_upgrade.py
+          python3 scripts/hosted/rolling-upgrade.py
+      - name: Destroy the fixture and verify cleanup
+        if: always()
+        run: scripts/hosted/talos-cluster.sh destroy

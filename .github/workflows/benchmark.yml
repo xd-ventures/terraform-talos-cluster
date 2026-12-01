@@ -4,10 +4,18 @@
 name: Talos benchmark integration
 on:
   workflow_dispatch:
+    inputs:
+      series:
+        description: Measurements on the disposable three-VM bridge
+        type: choice
+        options: [baseline, curve]
+        default: baseline
   pull_request:
     paths:
       - ".github/workflows/benchmark.yml"
       - "scripts/benchmark/**"
+      - "scripts/hosted/talos-cluster.sh"
+      - ".github/actions/talos-kvm/**"
 
 permissions:
   contents: read
@@ -25,20 +33,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare the disposable KVM host
-        run: |
-          set -euo pipefail
-          nproc
-          free -h
-          df -h "$RUNNER_TEMP"
-          sudo test -c /dev/kvm
-          sudo apt-get -qq update
-          sudo apt-get -qq install --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm
-          install -d -m 700 "$RUNNER_TEMP/benchmark-host"
-          curl --retry 3 -fsSL https://github.com/siderolabs/talos/releases/download/v1.13.5/talosctl-linux-amd64 \
-            -o "$RUNNER_TEMP/benchmark-host/talosctl"
-          echo "cb12209727c0c4d57d74c0595f34d441ba491421e1d3c8a5142ed91028a20232  $RUNNER_TEMP/benchmark-host/talosctl" | sha256sum -c
-          chmod 755 "$RUNNER_TEMP/benchmark-host/talosctl"
+      - uses: ./.github/actions/talos-kvm
 
       - name: Build the benchmark helper for this revision
         run: |
@@ -49,6 +44,8 @@ jobs:
         run: scripts/benchmark/hosted-fixture.sh create
 
       - name: Generate the Kubernetes criteria report
+        env:
+          BENCHMARK_SERIES: ${{ inputs.series || 'baseline' }}
         run: scripts/benchmark/hosted-fixture.sh benchmark
 
       - name: Destroy the fixture and verify cleanup
@@ -56,9 +53,9 @@ jobs:
         run: scripts/benchmark/hosted-fixture.sh destroy
 
       - name: Retain the criteria report
-        if: always() && hashFiles('benchmark-report.json') != ''
+        if: always() && hashFiles('benchmark-report*.json') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: talos-benchmark-report
-          path: benchmark-report.json
+          path: benchmark-report*.json
           retention-days: 7

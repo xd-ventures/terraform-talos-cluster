@@ -31,7 +31,7 @@ python3 run.py --context "$E2E_CONTEXT" --fabric tailscale-tun --profile degrade
 
 Each shaped profile adds a root qdisc on the specified egress interface of every member. Select the interface actually carrying peer traffic. The kernel must provide sch_netem. An existing configured root qdisc causes setup to fail. Metro adds 5 ms ±1 ms per sender, degraded adds 20 ms ±5 ms and 0.1% loss. A pod-local watchdog removes its qdisc after 11 minutes if the runner disconnects. Allow a full fixture teardown if a helper pod dies mid-run. Run one profile at a time per fixture.
 
-Each report gives the worst per-peer and per-member classic-histogram p99 from deltas across a 30,000-write, 100 writes/s load window. Idle or missing peers, changed membership, a process restart and unsupported histograms fail the run. Success requires WAL fsync p99 below 10 ms, backend commit below 25 ms, peer RTT below 50 ms, stable leadership, zero failed proposals and a passing small etcdctl performance test. fio measures the disk independently. Retain reports for failed profiles as well. Test metric calculations with `python3 -m unittest discover` from this directory.
+Each report gives the worst per-peer and per-member classic-histogram p99 from deltas across a 30,000-write, 100 writes/s load window. All profiles use 32 synchronous clients and the same aggregate rate cap. Four clients can become the bottleneck above 40 ms per write. Each report records the achieved writes/s. A workload timeout leaves the profile incomplete. Idle or missing peers, changed membership, a process restart and unsupported histograms fail the run. Success requires WAL fsync p99 below 10 ms, backend commit below 25 ms, peer RTT below 50 ms, stable leadership, zero failed proposals and a passing small etcdctl performance test. fio measures the disk independently. Retain reports for failed profiles as well. Test metric calculations with `python3 -m unittest discover` from this directory.
 
 Select the actual arm with `--fabric` using `tailscale-tun`, `tailscale-netstack`, `kubespan` or `private-network`. The two Tailscale arms require each etcd member's advertised peer address to belong to the local Tailscale identity. The helpers send discovery pings in all six directions before and after the write window, and repeat every ten seconds during the load. A relayed or unanswered sample fails the run. The report includes the number of complete rounds and omits member addresses and peer names. A passing run records sampled paths for that fixture and interval.
 
@@ -57,6 +57,14 @@ For each of the six directions the runner measures one TCP stream with a two-sec
 The Talos benchmark integration workflow boots three Talos v1.13.5 QEMU guests with Kubernetes v1.36.2 on one disposable GitHub-hosted Linux runner. The guests use a private bridge, three separate etcd disks and a temporary image registry reachable only on the runner loopback and guest bridge. The job builds the helper image from the reviewed revision, verifies three ready control planes, runs the standard Kubernetes benchmark command, then destroys the guests and registry. It uses no cloud, tailnet or production credentials.
 
 Run it from Actions manually or change the benchmark on a pull request. The job checks that the full criteria report agrees with the command's exit status. The measured latency verdict is available in the job summary and seven-day report artifact. The shared-host topology exercises the Kubernetes entry point. The deployment-shaped provider and NAT decisions remain under [fabric validation](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333).
+
+For a shared-host impairment curve, dispatch this workflow with
+`series=curve`. It runs baseline, metro and degraded measurements on the
+same three guests. The harness resolves all six peer routes and checks
+they use the same interface before applying the existing profiles. Each
+profile has a separate criteria report. The artifact and job summary
+retain completed measurements, including measured threshold failures.
+Use the isolated provider fixtures for the cross-provider and NAT verdict.
 
 ### KubeSpan transport control
 
