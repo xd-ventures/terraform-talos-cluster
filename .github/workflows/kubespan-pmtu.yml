@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: KubeSpan endpoint PMTU diagnosis
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/kubespan-pmtu.yml
+      - scripts/diagnostics/kubespan_route.py
+      - scripts/diagnostics/test_kubespan_route.py
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/talos-kvm
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_version: 1.11.5
+          tofu_wrapper: false
+
+      - name: Render the module installer and boot three control planes
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/diagnostics -p test_kubespan_route.py
+          work="$RUNNER_TEMP/talos-host"
+          mkdir "$work/render"
+          ln -s "$PWD/modules/talos-core/variables.tf" "$work/render/variables.tf"
+          ln -s "$PWD/modules/talos-core/templates/cilium-install-job.yaml.tftpl" "$work/render/installer.tftpl"
+          tofu -chdir="$work/render" console <<'EXPR' | jq -er . > "$work/patch.json"
+          jsonencode({machine={registries={mirrors={"bench.invalid"={endpoints=["http://10.5.0.1:5000"]}}},network={kubespan={enabled=true}}},cluster={allowSchedulingOnControlPlanes=true,discovery={enabled=true,registries={kubernetes={disabled=true},service={endpoint="http://10.5.0.1:3000"}}},network={cni={name="none"}},proxy={disabled=true},inlineManifests=[{name="cilium-install",contents=templatefile("installer.tftpl",{cilium_cli_image=var.cilium_cli_image,cilium_version=var.cilium_version,cilium_settings=["bpf.masquerade=false","bpf.hostLegacyRouting=true"]})}]}})
+          EXPR
+          docker build --target kubespan-observer -t localhost:5000/kubespan:fixture scripts/benchmark
+          scripts/hosted/talos-cluster.sh create --talos-version v1.13.5 --workers 0 \
+            --memory-controlplanes 3GiB --config-patch "@$work/patch.json"
+
+      - name: Deploy observers before enabling local discovery
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/talos-host/kubeconfig"
+          export TALOSCONFIG="$RUNNER_TEMP/talos-host/talosconfig"
+          docker run -d --name ks-registry --publish 127.0.0.1:5000:5000 --publish 10.5.0.1:5000:5000 \
+            registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+          curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:5000/v2/ >/dev/null
+          docker push localhost:5000/kubespan:fixture
+          ref=$(docker image inspect localhost:5000/kubespan:fixture --format '{{index .RepoDigests 0}}')
+          digest=${ref##*@}
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          kubectl create namespace fabric-benchmark
+          kubectl label namespace fabric-benchmark ephemeral-fixture=true pod-security.kubernetes.io/enforce=privileged
+          sed "s|BENCH_IMAGE_DIGEST|bench.invalid/kubespan@$digest|" scripts/benchmark/kubespan-host.yaml.tmpl | kubectl apply -f -
+          kubectl -n fabric-benchmark rollout status ds/kubespan-observer --timeout=4m
+          docker create --name ks-discovery --publish 10.5.0.1:3000:3000 \
+            ghcr.io/siderolabs/discovery-service:v1.1.3@sha256:95b5e76bb0cac09f305f14045db2641fea1a1df5a205a30f9459bae49234b09f
+
+      - name: Observe route exceptions through peer discovery and bounded DF controls
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/talos-host/kubeconfig"
+          python3 scripts/diagnostics/kubespan_route.py | tee endpoint-routes.json
+
+      - name: Destroy guests and verify service cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          for service in ks-discovery ks-registry; do
+            if docker container inspect "$service" >/dev/null 2>&1; then docker rm -f "$service"; fi
+            if docker container inspect "$service" >/dev/null 2>&1; then exit 1; fi
+          done
+          scripts/hosted/talos-cluster.sh destroy
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: success()
+        with:
+          name: endpoint-route-evidence
+          path: endpoint-routes.json
+          retention-days: 7
