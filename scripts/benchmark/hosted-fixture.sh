@@ -4,10 +4,7 @@
 
 set -euo pipefail
 : "${RUNNER_TEMP:?This fixture requires a disposable runner}"
-fixture_dir="$RUNNER_TEMP/benchmark-host"
-talosctl="$fixture_dir/talosctl"
-state="$fixture_dir/state"
-name=talos-benchmark
+fixture_dir="$RUNNER_TEMP/talos-host"
 gateway=10.5.0.1
 registry=talos-benchmark-registry
 export KUBECONFIG="$fixture_dir/kubeconfig"
@@ -24,13 +21,8 @@ machine:
 cluster:
   allowSchedulingOnControlPlanes: true
 PATCH
-    sudo env KUBECONFIG="$KUBECONFIG" "$talosctl" cluster create qemu \
-      --name "$name" --state "$state" --presets disk-image --talos-version v1.13.5 \
-      --kubernetes-version 1.36.2 --controlplanes 3 --workers 0 --cidr 10.5.0.0/24 \
-      --memory-controlplanes 3GiB --cpus-controlplanes 2 --disks virtio:10GiB \
-      --talosconfig-destination "$fixture_dir/talosconfig" --config-patch "@$fixture_dir/patch.yaml"
-    sudo chown "$(id -u):$(id -g)" "$KUBECONFIG" "$fixture_dir/talosconfig"
-    kubectl wait nodes --all --for=condition=Ready --timeout=3m
+    scripts/hosted/talos-cluster.sh create --talos-version v1.13.5 --workers 0 \
+      --memory-controlplanes 3GiB --config-patch "@$fixture_dir/patch.yaml"
     kubectl get nodes -l node-role.kubernetes.io/control-plane -o json | jq -e '.items | length == 3'
     docker run --detach --name "$registry" \
       --publish 127.0.0.1:5000:5000 --publish "$gateway:5000:5000" \
@@ -81,17 +73,12 @@ PATCH
     if docker container inspect "$registry" >/dev/null 2>&1; then
       docker rm --force "$registry" >/dev/null
     fi
-    if sudo test -d "$state/$name"; then
-      sudo "$talosctl" cluster destroy --state "$state" --name "$name"
-    fi
-    if sudo test -d "$state/$name" || docker container inspect "$registry" >/dev/null 2>&1 ||
-        sudo pgrep -f "[q]emu-system-.*$state/$name/" >/dev/null ||
-        ip -j address show | jq -e --arg gateway "$gateway" 'any(.[].addr_info[]; .local == $gateway)' >/dev/null; then
-      echo "Fixture resources still exist" >&2
+    if docker container inspect "$registry" >/dev/null 2>&1; then
+      echo "Fixture registry still exists" >&2
       exit 1
     fi
-    if [[ -d "$fixture_dir" ]]; then sudo find "$fixture_dir" -depth -delete; fi
-    echo "Verified removal of the three guest processes, private bridge, fixture state and temporary registry."
+    scripts/hosted/talos-cluster.sh destroy
+    echo "Verified removal of the temporary benchmark registry."
     ;;
   *) exit 2 ;;
 esac

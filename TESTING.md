@@ -50,3 +50,7 @@ For a new supported version pair, verify the client flags, Kubernetes support
 range and the e2e extensions in the target Factory catalog before advancing
 the scheduled matrix. A local `python3 -m unittest discover -s tests`
 exercises the plan and identity assertions independently of cloud credentials.
+
+## Hosted rolling-upgrade control
+
+The Talos rolling upgrade integration job uses six QEMU guests on a disposable GitHub runner. Three control planes and three workers exercise the module runner's bounded worker pool and sequential control-plane upgrades. The verifier observes the actual talosctl processes and issues changing ConfigMap writes directly through the three API servers during the rollout. Its summary records worker overlap and the longest gap between confirmed writes. It also checks boot IDs, node and cluster identity, a matching-version no-op, v1.13.4 to v1.13.5, and a single worker's schematic-only change. The protected nightly matrix above covers the OpenTofu, Glance, Nova and tailnet integration.
