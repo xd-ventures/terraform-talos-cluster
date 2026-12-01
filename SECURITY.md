@@ -20,7 +20,18 @@ range, Talos/Kubernetes compatibility matrix) is published in SUPPORT.md.
   and advance it only via reviewed bump PRs.
 - CI runs without cloud credentials; paid e2e is maintainer-gated in a
   reviewer-protected environment. `pull_request_target` is banned.
-- An SBOM (CycloneDX) is attached to every release.
+- The `repo.cdx.json` CycloneDX
+  file lists repository packages recognized by Trivy. The
+  `cilium-installer-linux-{amd64,arm64}.cdx.json` files inventory the two
+  native images selected by the module's digest-pinned default.
+- `declarations.json` lists each OpenTofu provider requirement with its module
+  path, local name, source and declared version constraint. An omitted source
+  uses OpenTofu’s default `hashicorp/<local_name>` address. Each consumer's
+  lockfile records its resolved versions. The same inventory records workflow
+  and action-metadata `uses` references and pre-commit hook revisions and
+  additional dependencies. Local actions and hooks belong to the recorded
+  source commit. These assets apply to releases cut from revisions containing
+  the corresponding inventory workflows.
 
 ## Provisioning and rotating fixture credentials
 
