@@ -190,6 +190,8 @@ def network_measurements(fixture, arm, verify_kubespan=False):
 
     before = read_counters()
     for (source, target), measurement in zip(pairs, measurements, strict=True):
+        if paths:
+            pair_before = [counters(fixture, fixture.hosts[nodes[i]], families) for i in (source, target)]
         result = json.loads(fixture.execute(pods[source], "iperf3", "-c", pod_ips[target], "-P", "1",
                                            "-O", "2", "-t", "10", "--connect-timeout", "5000", "-J", timeout=30))
         if result.get("error"):
@@ -199,6 +201,10 @@ def network_measurements(fixture, arm, verify_kubespan=False):
         if not math.isfinite(bps) or bps <= 0 or received["seconds"] < 9:
             raise MeasurementError("Incomplete iperf3 observation")
         measurement["receiver_mbps"] = round(bps / 1e6, 3)
+        if paths:
+            for role, index, first in zip(("source", "destination"), (source, target), pair_before, strict=True):
+                last = counters(fixture, fixture.hosts[nodes[index]], families)
+                measurement["kubespan"][f"{role}_fragment_counter_deltas"] = delta(first, last)
 
     return {"selected_fabric": arm, "cilium_tunnel": "vxlan", "directions": measurements,
             "fragment_counter_deltas": [delta(a, b) for a, b in zip(before, read_counters(), strict=True)]}

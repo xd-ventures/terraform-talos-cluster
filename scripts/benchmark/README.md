@@ -66,8 +66,9 @@ For an IPv4 fixture, deploy the `kubespan-host.yaml.tmpl` observer DaemonSet
 with the `kubespan-observer` image target and add `--verify-kubespan` to the
 pod-network command. The observers need NET_ADMIN to read WireGuard public
 peer fields and NET_RAW to match a single synthetic pod echo on the KubeSpan
-interface. The report retains only measurements, member ordinals and per-peer
-byte deltas. It checks the peer's allowed IPs, handshakes, the marked Talos
+interface. The report retains measurements, member ordinals, per-peer byte deltas,
+and each source and destination host’s fragment-counter change over its
+individual throughput interval. It checks the peer's allowed IPs, handshakes, the marked Talos
 route and VXLAN's inner and outer addresses before timing each direction.
 The hosted bridge exercises single-host transport. Cross-provider paths,
 real NAT and the ADR's deployment-shaped etcd decision require separate runs.

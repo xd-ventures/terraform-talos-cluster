@@ -34,6 +34,19 @@ def peer_values(fixture, host, field, key):
     return peers[key]
 
 
+def current_handshake(fixture, host, key):
+    timestamp = int(peer_values(fixture, host, "latest-handshakes", key)[0])
+    # WireGuard timestamps use this guest's real-time clock; the runner and a
+    # nested VM can disagree when the guests are under disk/CPU pressure.
+    age = int(fixture.execute(host, "date", "+%s")) - timestamp
+    if timestamp == 0:
+        raise KubeSpanPathError("The chosen WireGuard peer has never handshaken")
+    if age < 0:
+        raise KubeSpanPathError("The WireGuard handshake timestamp is ahead of the guest clock")
+    if age > 240:
+        raise KubeSpanPathError(f"The chosen WireGuard peer's handshake is stale ({age} seconds)")
+
+
 class KubeSpanPaths:
     def __init__(self, fixture, hosts, route_lookup):
         self.fixture = fixture
@@ -51,9 +64,7 @@ class KubeSpanPaths:
         if not any(ip_address(tunnel_endpoint) in ip_network(net.rstrip(",")) for net in prefixes):
             raise KubeSpanPathError("The destination member's WireGuard allowed IPs exclude the Cilium tunnel endpoint")
         for host, key in [(local, target_key), (remote, source_key)]:
-            timestamp = int(peer_values(fixture, host, "latest-handshakes", key)[0])
-            if not 0 <= time.time() - timestamp <= 240:
-                raise KubeSpanPathError("No current WireGuard handshake with the expected fixture member")
+            current_handshake(fixture, host, key)
         endpoint = peer_values(fixture, local, "endpoints", target_key)[0]
         address = ip_address(endpoint.rsplit(":", 1)[0].strip("[]"))
         mark = fixture.execute(local, "wg", "show", "kubespan", "fwmark").strip()
@@ -84,6 +95,7 @@ class KubeSpanPaths:
             raise KubeSpanPathError("Expected KubeSpan sender and receiver peer counters to advance")
         return {"wireguard_endpoint_ip_version": address.version, "underlay_route_mtu_bytes": underlay_mtu,
                 "underlay_link_mtu_bytes": link_mtu,
+                "wireguard_endpoint_matches_cilium_tunnel_endpoint": address == ip_address(tunnel_endpoint),
                 "wireguard_minimum_overhead_bytes": 60 if address.version == 4 else 80,
                 "source_peer_tx_delta_bytes": tx_delta, "destination_peer_rx_delta_bytes": rx_delta,
                 "vxlan_inner_pod_echo_observed_on_kubespan": True, "wireguard_handshakes_current": True}
@@ -127,14 +139,18 @@ def observe_etcd_paths(fixture, members, initial):
         address = IPv4Address(addresses[target])
         if not any(address in ip_network(net.rstrip(",")) for net in peer_values(fixture, host, "allowed-ips", key)):
             raise KubeSpanPathError("The advertised etcd endpoint must belong to the target WireGuard peer")
-        if not 0 <= time.time() - int(peer_values(fixture, host, "latest-handshakes", key)[0]) <= 240:
-            raise KubeSpanPathError("Expected a current WireGuard handshake with the etcd target")
+        tx = int(peer_values(fixture, host, "transfer", key)[1])
+        rx = int(peer_values(fixture, hosts[target], "transfer", keys[source])[0])
         expression = f"tcp port 2380 and src host {addresses[source]} and dst host {address}"
         try:
             fixture.execute(host, "timeout", "15", "tcpdump", "-n", "-p", "-Q", "out", "-i", "kubespan",
                             "-c", "1", "-s", "64", expression, timeout=20)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             raise KubeSpanPathError("No matching outgoing etcd peer packet observed on KubeSpan") from exc
+        if (int(peer_values(fixture, host, "transfer", key)[1]) <= tx
+                or int(peer_values(fixture, hosts[target], "transfer", keys[source])[0]) <= rx):
+            raise KubeSpanPathError("The chosen source and target WireGuard peers did not transfer etcd traffic")
+        current_handshake(fixture, host, key)
 
     def sample():
         with ThreadPoolExecutor(max_workers=6) as pool:

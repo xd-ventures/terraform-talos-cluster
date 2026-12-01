@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from kubespan_paths import etcd_member_addresses, peer_values, pod_echo_filter
+from kubespan_paths import current_handshake, etcd_member_addresses, peer_values, pod_echo_filter
 
 
 class KubeSpanPathTests(unittest.TestCase):
@@ -19,6 +19,15 @@ class KubeSpanPathTests(unittest.TestCase):
         self.assertEqual(peer_values(fixture, "host", "transfer", "peerB"), ["5", "9"])
         with self.assertRaisesRegex(ValueError, "two other"):
             peer_values(fixture, "host", "transfer", "absent")
+
+    def test_handshake_uses_the_peer_guest_clock_and_rejects_stale_data(self):
+        fixture = Mock()
+        fixture.execute.side_effect = ["a 995\nb 994", "1000"]
+        current_handshake(fixture, "pod", "a")
+        fixture.execute.assert_called_with("pod", "date", "+%s")
+        fixture.execute.side_effect = ["a 995\nb 994", "1236"]
+        with self.assertRaisesRegex(ValueError, "stale"):
+            current_handshake(fixture, "pod", "a")
 
     def test_etcd_endpoints_follow_local_member_ids_even_when_the_lists_are_reordered(self):
         fixture = Mock(pods=["pa", "pb", "pc"], hosts={"n1": "pb", "n2": "pc", "n3": "pa"})
