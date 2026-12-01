@@ -73,7 +73,10 @@ for revision in 1 2; do
   kubectl -n kube-system delete job cilium-install cilium-install-cleanup --wait
 done
 # A terminally failed installer must release the same privileges.
-kubectl create --dry-run=client -f "$work/jobs.yaml" -o json | python3 -c '
+tofu -chdir="$work" console <<'HCL' | tr -d '"' | base64 -d > "$work/resources.json"
+base64encode(jsonencode({apiVersion="v1", kind="List", items=[for doc in split("\n---\n", file("jobs.yaml")) : yamldecode(doc) if can(regex("(?m)^apiVersion:", doc))]}))
+HCL
+python3 -c '
 import json, sys
 resources = json.load(sys.stdin)
 job = next(obj for obj in resources["items"] if obj["kind"] == "Job" and obj["metadata"]["name"] == "cilium-install")
@@ -81,7 +84,7 @@ job["spec"]["backoffLimit"] = 0
 job["spec"]["template"]["spec"]["restartPolicy"] = "Never"
 job["spec"]["template"]["spec"]["containers"][0]["command"] = ["/bin/sh", "-ec", "exit 1"]
 json.dump(resources, sys.stdout)
-' | kubectl apply -f -
+' < "$work/resources.json" | kubectl apply -f -
 kubectl -n kube-system wait --for=condition=failed job/cilium-install --timeout=2m
 kubectl -n kube-system wait --for=condition=complete job/cilium-install-cleanup --timeout=2m
 kubectl wait --for=delete clusterrolebinding/cilium-install --timeout=45s
