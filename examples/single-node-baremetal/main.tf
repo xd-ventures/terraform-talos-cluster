@@ -17,7 +17,7 @@ module "node" {
 }
 
 module "core" {
-  source            = "../../modules/talos-core"
+  source            = "../.."
   cluster_name      = local.hostname
   cluster_endpoint  = var.cluster_endpoint
   bootstrap_node    = "seed"
