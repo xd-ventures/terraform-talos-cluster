@@ -16,12 +16,34 @@ locals {
 }
 
 resource "terraform_data" "reinstall" {
-  triggers_replace = [
-    var.hostname,
-    var.reinstall_generation,
-    local.image_type,
-    var.upgrade_mode == "reinstall" ? local.image_url : "in-place-upgrade",
-  ]
+  # jsondecode preserves the original tuple's mixed element types (converting
+  # it to list(string) would replace the imported server on the first plan).
+  triggers_replace = jsondecode(var.adopted_reinstall_trigger == null ? jsonencode({
+    hostname   = var.hostname
+    generation = var.reinstall_generation
+    image_type = local.image_type
+    image      = var.upgrade_mode == "reinstall" ? local.image_url : "in-place-upgrade"
+    }) : jsonencode(concat(var.adopted_reinstall_trigger,
+    var.reinstall_generation == "1" ? [] : [var.reinstall_generation]
+  )))
+
+  lifecycle {
+    # Old single-node state stored cluster-wide values in these tuple slots.
+    # Preserve their recorded values on adoption. Cluster edits must never
+    # become a reason to reinstall every node in an expanded cluster.
+    # New installations use the named object above and have no numeric slots.
+    ignore_changes = [
+      triggers_replace[2],  # cluster name
+      triggers_replace[4],  # cluster endpoint
+      triggers_replace[6],  # cluster endpoint SANs
+      triggers_replace[8],  # tailnet
+      triggers_replace[11], # pod and service networks
+      triggers_replace[12],
+      triggers_replace[13], # tailnet address ranges
+      triggers_replace[14],
+      triggers_replace[17], # endpoint host entry
+    ]
+  }
 }
 
 resource "ovh_dedicated_server_reinstall_task" "this" {

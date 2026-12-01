@@ -28,3 +28,18 @@ output "kubeconfig" {
   sensitive   = true
   value       = talos_cluster_kubeconfig.this.kubeconfig_raw
 }
+
+output "schematic_ids" {
+  description = "Image Factory schematic IDs by class."
+  value       = { for k, c in talos_image_factory_schematic.class : k => c.id }
+}
+
+output "bootstrap_id" {
+  description = "Seed bootstrap resource ID."
+  value       = talos_machine_bootstrap.seed.id
+}
+
+output "devices" {
+  description = "Registered tailnet device IDs and addresses by node with lookups enabled."
+  value       = { for k, d in data.tailscale_device.node : k => { id = d.id, ip = d.addresses[0] } }
+}

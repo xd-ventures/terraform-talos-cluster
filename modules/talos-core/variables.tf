@@ -11,6 +11,7 @@ variable "nodes" {
     topology_labels    = optional(map(string), {})
     config_patches     = optional(list(string), [])
     cert_sans          = optional(list(string), [])
+    lookup_tailnet_ip  = optional(bool, true)
   }))
   validation {
     condition     = length(var.nodes) > 0 && alltrue([for k, n in var.nodes : can(regex("^[a-z0-9][a-z0-9-]*$", k)) && can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", n.hostname)) && contains(["controlplane", "worker"], n.role)]) && length(distinct([for n in var.nodes : n.hostname])) == length(var.nodes)
@@ -139,13 +140,13 @@ variable "tailscale_extra_args" {
 }
 
 variable "pod_network_cidr" {
-  description = "Pod network CIDR — wired into both the cluster config (podSubnets) and the firewall rules so they cannot disagree (#244). Changing it triggers a full reinstall (cluster CIDRs cannot change in place)."
+  description = "Pod network CIDR — wired into both the cluster config (podSubnets) and the firewall rules so they cannot disagree (#244). Choose before provisioning. Changing cluster CIDRs requires a separate migration."
   type        = string
   default     = "10.244.0.0/16"
 }
 
 variable "service_network_cidr" {
-  description = "Kubernetes service network CIDR (ClusterIP range) — wired into both the cluster config (serviceSubnets) and the firewall rules so they cannot disagree (#244). Changing it triggers a full reinstall (cluster CIDRs cannot change in place)."
+  description = "Kubernetes service network CIDR (ClusterIP range) — wired into both the cluster config (serviceSubnets) and the firewall rules so they cannot disagree (#244). Choose before provisioning. Changing cluster CIDRs requires a separate migration."
   type        = string
   default     = "10.96.0.0/12"
 }
@@ -286,4 +287,22 @@ variable "tailscale_ephemeral" {
   description = "Issue ephemeral single-use auth keys for disposable fixture nodes. Keep persistent nodes on durable identities."
   type        = bool
   default     = false
+}
+
+variable "api_addresses" {
+  description = "Optional per-node API transport overrides. Keys not present use their discovered tailnet or public address."
+  type        = map(string)
+  default     = {}
+}
+
+variable "client_endpoints" {
+  description = "Optional explicit endpoints for the generated talosconfig. Defaults to all control-plane addresses."
+  type        = list(string)
+  default     = []
+}
+
+variable "client_nodes" {
+  description = "Optional explicit node targets in the generated talosconfig. Defaults to the inventory."
+  type        = list(string)
+  default     = []
 }

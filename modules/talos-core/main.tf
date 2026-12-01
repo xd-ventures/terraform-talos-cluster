@@ -103,6 +103,10 @@ data "talos_machine_configuration" "node" {
       error_message = "Each node_class must name a configured Image Factory class."
     }
     precondition {
+      condition     = !var.enable_firewall || each.value.lookup_tailnet_ip || contains(keys(var.api_addresses), each.key)
+      error_message = "A firewalled node needs a discovered Tailscale address or an explicit private API address."
+    }
+    precondition {
       condition     = each.value.tailscale_hostname == "" ? !var.enable_firewall && var.fabric != "tailscale" : var.tailscale_tailnet != "" && contains(var.node_classes[each.value.node_class].extensions, "siderolabs/tailscale")
       error_message = "Firewall and Tailscale fabric require per-node Tailscale hostnames, a tailnet and the Tailscale extension."
     }
@@ -110,7 +114,9 @@ data "talos_machine_configuration" "node" {
 }
 
 locals {
-  endpoints = { for k, n in var.nodes : k => n.tailscale_hostname == "" ? var.public_ips[k] : data.tailscale_device.node[k].addresses[0] }
+  endpoints = { for k, n in var.nodes : k => lookup(var.api_addresses, k,
+    n.tailscale_hostname != "" && n.lookup_tailnet_ip ? data.tailscale_device.node[k].addresses[0] : var.public_ips[k]
+  ) }
 }
 
 resource "talos_machine_bootstrap" "seed" {
@@ -159,6 +165,6 @@ resource "talos_cluster_kubeconfig" "this" {
 data "talos_client_configuration" "this" {
   cluster_name         = var.cluster_name
   client_configuration = talos_machine_secrets.this.client_configuration
-  endpoints            = [for k in local.controlplanes : local.endpoints[k]]
-  nodes                = values(local.endpoints)
+  endpoints            = length(var.client_endpoints) > 0 ? var.client_endpoints : [for k in local.controlplanes : local.endpoints[k]]
+  nodes                = length(var.client_nodes) > 0 ? var.client_nodes : values(local.endpoints)
 }
