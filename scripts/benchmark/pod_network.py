@@ -157,6 +157,7 @@ def network_measurements(fixture, arm, verify_kubespan=False):
         device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint)
         evidence = {}
         if paths:
+            evidence["unmarked_route_selects_kubespan"] = device == "kubespan"
             # Talos v1.13 marks KubeSpan destinations in nftables before its policy route lookup.
             device, fabric_mtu = route_info(fixture, fixture.hosts[nodes[source]], endpoint, "mark", "0x40")
             if device != "kubespan":
