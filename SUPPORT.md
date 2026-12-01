@@ -8,6 +8,6 @@ Tier 1 provides end-to-end coverage for the blessed OVH Public Cloud examples. T
 | Single-node dedicated server | Tier 2. CI validates and tests the adapter contract. Maintainers periodically exercise the configuration on dedicated hardware. |
 | Other node mixes, storage variants, KubeSpan and provider-private fabrics | Tier 2. Input validation, plan contracts and occasional manual runs. Community-supported. |
 
-The dedicated server example documents the persistent deployment shape. Monthly-billed hardware currently requires manual validation. The hourly Metal experiment can change that status after a successful Talos image boot and a cost review. Public Cloud examples count as covered only when a passing fixture run is recorded for the configuration.
+The dedicated server example documents the persistent deployment shape. Monthly-billed hardware currently requires manual validation. The hourly Metal experiment uses OpenStack to boot a Glance image on physical hardware. Success and cost review can qualify the tested Public Cloud example for hardware coverage. The dedicated adapter needs its own live reinstall-task evidence on disposable dedicated hardware before promotion. Public Cloud examples count as covered only when a passing fixture run is recorded for the configuration.
 
 For a bug report, include the module tag, example or node roles used, OpenTofu version, Talos and Kubernetes versions, and the failing operation. Remove credentials, machine configs, generated plans and infrastructure identifiers from reports.
