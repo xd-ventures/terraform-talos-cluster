@@ -68,6 +68,19 @@ class Fixture:
             raise ValueError("fio did not complete the WAL baseline")
         return job["sync"]["lat_ns"]["percentile"]["99.000000"] / 1e6
 
+    def check_perf(self):
+        try:
+            output = self.execute(self.pods[0], "timeout", "100", "etcdctl", *TLS, "--endpoints",
+                                  ENDPOINT, "check", "perf", "--load=s", timeout=110)
+        except subprocess.CalledProcessError as exc:
+            # etcdctl emits a final standalone FAIL and exits 1 after measuring a slow cluster.
+            if exc.returncode == 1 and (exc.stdout or "").splitlines()[-1:] == ["FAIL"]:
+                return False
+            raise
+        if output.splitlines()[-1:] != ["PASS"] or "FAIL" in output:
+            raise ValueError("etcdctl check perf returned an incomplete or inconsistent result")
+        return True
+
 
 def benchmark(fixture, profile, interface, fabric):
     initial = fixture.each(fixture.status)
@@ -101,14 +114,11 @@ def benchmark(fixture, profile, interface, fabric):
         if elapsed < 295:
             raise ValueError("Load terminated before the configured window")
         reports = [evaluate(a, b) for a, b in zip(first, last)]
-        performance = fixture.execute(fixture.pods[0], "timeout", "100", "etcdctl", *TLS, "--endpoints",
-                        ENDPOINT, "check", "perf", "--load=s", timeout=110)
-        if "PASS" not in performance or "FAIL" in performance:
-            raise ValueError("etcdctl check perf did not pass")
+        performance = fixture.check_perf()
         stable = fixture.each(fixture.status) == initial
         return {"profile": profile, "fabric": fabric, "tailscale_paths": paths, "window_seconds": round(elapsed, 2),
-                "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": True,
-                "leader_stable": stable, "passed": stable and all(r["passed"] for r in reports)}
+                "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": performance,
+                "leader_stable": stable, "passed": performance and stable and all(r["passed"] for r in reports)}
     finally:
         for pod in shaped:
             fixture.execute(pod, "/tools/netem.sh", "stop", interface)
