@@ -57,6 +57,7 @@ fi
 chart=$(awk '/^variable "cilium_version" / {found=1} found && $1=="default" {gsub(/"/,"",$3); print $3; exit}' "$root/modules/talos-core/variables.tf")
 [[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
+cleanup_failed=0
 for version in "${versions[@]}"; do
   tofu -chdir="$work" console <<HCL | tr -d '"' | base64 -d > "$work/jobs.yaml"
 base64encode(templatefile("$version.tftpl", { cilium_version = "$chart", cilium_cli_image = "$image", cilium_settings = [] }))
@@ -76,11 +77,17 @@ HCL
     fi
     kubectl -n kube-system get secret "sh.helm.release.v1.cilium.v$revision" -o jsonpath='{.metadata.labels.status}' | grep -Fx deployed
     kubectl -n kube-system get daemonset cilium -o jsonpath='{.spec.template.spec.containers[?(@.name=="cilium-agent")].image}' | grep -F ":v$chart@"
-    [[ -z "$(kubectl get clusterrolebinding cilium-install --ignore-not-found -o name)" ]]
-    [[ -z "$(kubectl -n kube-system get serviceaccount cilium-install --ignore-not-found -o name)" ]]
+    kubectl -n kube-system logs job/cilium-install-cleanup
+    binding=$(kubectl get clusterrolebinding cilium-install --ignore-not-found -o name)
+    account=$(kubectl -n kube-system get serviceaccount cilium-install --ignore-not-found -o name)
+    if [[ -n "$binding" || -n "$account" ]]; then
+      printf 'Revision %s cleanup left resources: %s %s\n' "$revision" "$binding" "$account" >&2
+      cleanup_failed=1
+    fi
     kubectl -n kube-system delete job cilium-install cilium-install-cleanup --wait
   done
   if [[ "${#versions[@]}" -gt 1 && "$version" == signed ]]; then
     helm uninstall cilium -n kube-system
   fi
 done
+exit "$cleanup_failed"
