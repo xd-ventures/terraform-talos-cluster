@@ -35,6 +35,8 @@ PATCH
     docker run --detach --name "$registry" \
       --publish 127.0.0.1:5000:5000 --publish "$gateway:5000:5000" \
       registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+    curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 1 --retry-max-time 25 \
+      --max-time 2 http://127.0.0.1:5000/v2/ >/dev/null
     docker push localhost:5000/talos-benchmark:integration
     ref=$(docker image inspect localhost:5000/talos-benchmark:integration --format '{{index .RepoDigests 0}}')
     digest=${ref##*@}
