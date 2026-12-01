@@ -13,6 +13,10 @@ per release (never by direct push).
 
 - Add the OVH Public Cloud node adapter and versioned Glance image preparation.
 
+## [0.1.0] - 2026-12-01
+
+Initial pre-1.0 release for the OVH consumer state migration. The public root composes a provider-independent Talos core with node adapters. The bare-metal example and its OpenStack counterparts use explicit node identity and installation generations. Core machine configuration was compared with the applied single-node consumer configuration using the real Talos provider. Paid fixture acceptance and persistent HA remain tracked separately.
+
 ### Added
 - Public root entry point composing the chosen adapters with the cluster core.
 - Single-node state adoption for existing OVH BYOI and staged upgrade triggers, API overrides and consumer output continuity.
@@ -28,4 +32,5 @@ per release (never by direct push).
   talos/kubernetes-version lockstep ignore, tag ruleset (immutable `v*`),
   community docs (CONTRIBUTING, SECURITY, CODE_OF_CONDUCT).
 
-[Unreleased]: https://github.com/xd-ventures/terraform-talos-cluster/commits/main
+[Unreleased]: https://github.com/xd-ventures/terraform-talos-cluster/compare/v0.1.0...main
+[0.1.0]: https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.0
