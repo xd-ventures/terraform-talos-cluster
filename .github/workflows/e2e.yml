@@ -217,3 +217,66 @@ jobs:
           for example in single-node-publiccloud ha-3cp-publiccloud; do
             python3 scripts/e2e/run.py "$example" "${args[@]}"
           done
+
+  report-nightly-failure:
+    if: >-
+      always() && github.event_name == 'schedule' && github.event.schedule == '42 1 * * *' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (needs.select.result == 'failure' || needs.exercise.result == 'failure')
+    needs: [select, exercise]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: nightly-upgrade-failure-issue
+      cancel-in-progress: false
+    steps:
+      - name: Report the failed nightly run
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import itertools
+          import json
+          import os
+          import subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_url = f'{os.environ["GITHUB_SERVER_URL"]}/{repo}/actions/runs/{int(os.environ["GITHUB_RUN_ID"])}'
+          link = f"[View the failed nightly run]({run_url})"
+          title = "Nightly Talos upgrade failed"
+          marker = "<!-- module-nightly-upgrade-alert -->"
+          bot = "github-actions[bot]"
+
+          def api(path, method="GET", **fields):
+              args = ["gh", "api", f"repos/{repo}/{path}", "--method", method]
+              if fields:
+                  args += ["--input", "-"]
+              return json.loads(subprocess.run(args, input=json.dumps(fields) if fields else None,
+                                               check=True, capture_output=True, text=True, timeout=30).stdout)
+
+          def records(path):
+              separator = "&" if "?" in path else "?"
+              for page in itertools.count(1):
+                  batch = api(f"{path}{separator}per_page=100&page={page}")
+                  yield from batch
+                  if len(batch) < 100:
+                      break
+
+          alerts = [issue for issue in records("issues?state=all&creator=github-actions%5Bbot%5D")
+                    if "pull_request" not in issue and issue["user"]["login"] == bot
+                    and (marker in (issue["body"] or "") or issue["title"] == title)]
+          if len(alerts) > 1:
+              raise SystemExit("Multiple nightly alert issues already exist; reconcile them before retrying.")
+          if not alerts:
+              api("issues", "POST", title=title, body=f"{marker}\nThe scheduled Talos upgrade failed. {link}")
+          else:
+              issue = alerts[0]
+              path = f'issues/{int(issue["number"])}'
+              if issue["state"] == "closed":
+                  api(path, "PATCH", state="open")
+              if link not in (issue["body"] or "") and not any(
+                  c["user"]["login"] == bot and link in (c["body"] or "") for c in records(path + "/comments")
+              ):
+                  api(path + "/comments", "POST", body=f"The scheduled Talos upgrade failed. {link}")

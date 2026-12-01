@@ -64,3 +64,5 @@ leader and raft term from `talosctl etcd status`. Each member must meet the
 same WAL fsync, backend commit, peer RTT, leader-change and failed-proposal
 criteria used by the fabric benchmark. Missing series and counter resets
 fail the check.
+
+A failed scheduled upgrade opens the module issue **Nightly Talos upgrade failed**. Later failed runs add one link each to the same issue. A failed rerun uses the original run link. If the issue was closed, the next failure reopens it. The reporting job runs on the default branch with issue-writing permission and receives no fixture credentials.
