@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: pod-network-benchmark
+  namespace: fabric-benchmark
+spec:
+  selector:
+    matchLabels: {app: pod-network-benchmark}
+  template:
+    metadata:
+      labels: {app: pod-network-benchmark}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          effect: NoSchedule
+          operator: Exists
+      containers:
+        - name: runner
+          image: BENCH_IMAGE_DIGEST
+          command: ["iperf3", "--server"]
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+          readinessProbe:
+            tcpSocket: {port: 5201}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_RAW"]
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: scratch
+          emptyDir: {sizeLimit: 16Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pod-network-benchmark
+  namespace: fabric-benchmark
+spec:
+  podSelector:
+    matchLabels: {app: pod-network-benchmark}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: pod-network-benchmark}

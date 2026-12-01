@@ -18,7 +18,10 @@ python3 scripts/e2e/run.py ha-3cp-publiccloud
 
 A different key and resource tag are assigned to each invocation.
 The command checks the expected node count, all Ready conditions, Talos
-cluster health and Cilium status. It destroys after success or failure.
+cluster health and Cilium status. It reads each node’s applied Talos firewall
+rules and the Neutron groups attached to its public port. Both Tailscale
+fixtures require matching dual-stack UDP 41641 exposure and role-scoped
+mesh traffic inside the encrypted fabric. It destroys after success or failure.
 The command emits only step status and timings. To exercise a staged
 upgrade, use the same command with `--from-version` and `--upgrade-to`
 once the matrix hook is installed.

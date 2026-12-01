@@ -4,3 +4,4 @@
 boto3==1.44.15
 openstacksdk==4.26.0
 ovh==1.2.0
+PyYAML==6.0.4

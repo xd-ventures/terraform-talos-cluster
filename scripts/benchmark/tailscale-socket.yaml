@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+spec:
+  template:
+    spec:
+      containers:
+        - name: runner
+          volumeMounts:
+            - name: tailscaled
+              mountPath: /run/fixture-tailscaled.sock
+              readOnly: true
+      volumes:
+        - name: tailscaled
+          hostPath:
+            path: /var/run/tailscale/tailscaled.sock
+            type: Socket
