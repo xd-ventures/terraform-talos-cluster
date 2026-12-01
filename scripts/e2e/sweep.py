@@ -5,6 +5,7 @@
 """Find expired fixtures in the isolated e2e project, tailnet and bucket."""
 import argparse
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import importlib.util
 import os
 from pathlib import Path
@@ -21,6 +22,21 @@ CLEANUP = Path(__file__).resolve().parents[2] / "modules/talos-core/scripts/tail
 
 class SweepFailure(RuntimeError):
     """Fixed-text diagnostic safe for public CI logs."""
+
+
+def money(raw, *, budget=False):
+    diagnostic = "invalid e2e budget limit" if budget else "invalid billed amount"
+    text = str(raw).strip()
+    # Decimal alone accepts misplaced underscores, including "1__00".
+    if "_" in text:
+        raise SweepFailure(diagnostic)
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise SweepFailure(diagnostic) from None
+    if not value.is_finite() or value < 0 or (budget and value.is_zero()):
+        raise SweepFailure(diagnostic)
+    return value
 
 
 def expired(fixture, cutoff):
@@ -138,11 +154,22 @@ def main(args):
     s3 = boto3.client("s3", endpoint_url=os.environ["AWS_ENDPOINT_URL_S3"], region_name=os.environ["AWS_REGION"])
     sweep_state(s3, os.environ["E2E_STATE_BUCKET"], region, cutoff, args.apply)
 
-    usage = ovh.Client().get(f"/cloud/project/{project}/usage/current")
-    price = usage["totalPrice"]
-    if price["currencyCode"] != os.environ["E2E_BUDGET_CURRENCY"]:
+    # OVH's get() decodes JSON numbers as binary floats before we can compare them.
+    response = ovh.Client().raw_call("GET", f"/cloud/project/{project}/usage/current")
+    if response.status_code != 200:
+        raise SweepFailure("e2e billing query failed")
+    try:
+        price = response.json(parse_float=Decimal)["totalPrice"]
+    except (ValueError, KeyError, TypeError, InvalidOperation):
+        raise SweepFailure("invalid e2e billing response") from None
+    if not isinstance(price, dict):
+        raise SweepFailure("invalid e2e billing response")
+    currency = os.environ.get("E2E_BUDGET_CURRENCY", "")
+    if not currency.strip() or price.get("currencyCode") != currency:
         raise SweepFailure("billing currency does not match the configured budget")
-    if float(price["value"]) >= float(os.environ["E2E_BUDGET_LIMIT"]):
+    billed = money(price.get("value"))
+    limit = money(os.environ.get("E2E_BUDGET_LIMIT"), budget=True)
+    if billed >= limit:
         raise SweepFailure("e2e billing threshold reached")
     if count > args.max_devices:
         raise SweepFailure("fixture device-count threshold reached")
