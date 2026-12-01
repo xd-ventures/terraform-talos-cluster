@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: Backup verifier image
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - images/backup-verify/**
+      - .github/workflows/backup-verify-image.yml
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - name: Build and verify with the CronJob security settings
+        run: |
+          set -euo pipefail
+          docker build --tag verifier:test images/backup-verify
+          docker run --rm --read-only --tmpfs /tmp --cap-drop=ALL \
+            --security-opt no-new-privileges verifier:test sh -ec '
+              test "$(id -u)" -eq 1000
+              aws --version
+              age --version
+              zstd --version
+              date -d 2026-07-01T04:30:00+00:00 +%s
+              aws configure set default.s3.addressing_style path
+              test -r "$HOME/.aws/config"
+            '
+      - name: Publish verified image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/talos-backup-verify:1"
+          docker tag verifier:test "$image"
+          docker push "$image"
