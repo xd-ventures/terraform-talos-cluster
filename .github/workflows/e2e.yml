@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+# Paid fixtures use environment approval after the same-repo/maintainer check.
+# Never use pull_request_target for this workflow.
+name: Paid e2e fixtures
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Operation
+        required: true
+        type: choice
+        options: [install, upgrade, sweep]
+  schedule:
+    - cron: '12 * * * *'
+    - cron: '42 1 * * *'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: paid-e2e
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: >-
+      vars.E2E_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.label.name == 'run-e2e'))
+    runs-on: ubuntu-24.04
+    outputs:
+      task: ${{ steps.select.outputs.task }}
+    steps:
+      - name: Confirm label provenance and select operation
+        id: select
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          TASK: ${{ inputs.task }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            pull_request)
+              permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission)
+              [[ "$permission" == admin || "$permission" == maintain ]]
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -Fxq run-e2e
+              task=install ;;
+            schedule)
+              if [[ "$CRON" == '12 * * * *' ]]; then task=sweep; else task=upgrade; fi ;;
+            workflow_dispatch) task="$TASK" ;;
+          esac
+          echo "task=$task" >> "$GITHUB_OUTPUT"
+
+  exercise:
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: e2e
+    env:
+      OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
+      OS_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
+      OS_USERNAME: ${{ secrets.OS_USERNAME }}
+      OS_PASSWORD: ${{ secrets.OS_PASSWORD }}
+      OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
+      OS_USER_DOMAIN_NAME: Default
+      OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
+      OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
+      OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}
+      OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+      E2E_STATE_BUCKET: ${{ secrets.E2E_STATE_BUCKET }}
+      E2E_BUDGET_LIMIT: ${{ vars.E2E_BUDGET_LIMIT }}
+      E2E_BUDGET_CURRENCY: ${{ vars.E2E_BUDGET_CURRENCY }}
+      TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+      TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+      TF_VAR_tailnet_dns_label: ${{ secrets.TAILNET_DNS_LABEL }}
+      TASK: ${{ needs.select.outputs.task }}
+    steps:
+      - name: Confirm current pull request still has the reviewed revision and label
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -e --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" \
+              '.state == "open" and .head.sha == $sha and .head.repo.full_name == $repo and any(.labels[]; .name == "run-e2e")' >/dev/null
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - name: Install e2e SDKs
+        run: python3 -m pip install --quiet -r scripts/e2e/requirements.txt
+      - name: Check budget, device count and aged resources
+        run: |
+          set -euo pipefail
+          if [[ "$TASK" == sweep ]]; then
+            python3 scripts/e2e/sweep.py --apply
+          else
+            python3 scripts/e2e/sweep.py
+          fi
+      - if: env.TASK != 'sweep'
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_version: '1.11.5'
+          tofu_wrapper: false
+      - if: env.TASK != 'sweep'
+        name: Join e2e tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_CI_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_CI_CLIENT_SECRET }}
+          tags: tag:e2e-ci
+      - if: env.TASK != 'sweep'
+        name: Install pinned cluster clients
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLo talosctl https://github.com/siderolabs/talos/releases/download/v1.13.5/talosctl-linux-amd64
+          curl -fsSLo kubectl https://dl.k8s.io/release/v1.36.2/bin/linux/amd64/kubectl
+          curl -fsSLo cilium-linux-amd64.tar.gz https://github.com/cilium/cilium-cli/releases/download/v0.18.2/cilium-linux-amd64.tar.gz
+          sha256sum -c <<'DIGESTS'
+          cb12209727c0c4d57d74c0595f34d441ba491421e1d3c8a5142ed91028a20232  talosctl
+          1e9045ec32bea85da43de85f0065358529ea7c7a152eca78154fba5b58c27d82  kubectl
+          1b4bd5fd5c96ab1195cd4eb56841c983a21149c62ee39922b7955f1cd0eda23a  cilium-linux-amd64.tar.gz
+          DIGESTS
+          tar -xzf cilium-linux-amd64.tar.gz cilium
+          sudo install -m755 talosctl kubectl cilium /usr/local/bin/
+      - if: env.TASK != 'sweep'
+        name: Exercise both Tier 1 examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export E2E_BACKEND_CONFIG="$RUNNER_TEMP/fixture-backend.hcl"
+          trap 'rm -f "$E2E_BACKEND_CONFIG"' EXIT
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ["E2E_BACKEND_CONFIG"], "w") as f:
+              f.write("bucket = " + json.dumps(os.environ["E2E_STATE_BUCKET"]) + "\n")
+              f.write("skip_credentials_validation = true\nskip_region_validation = true\nskip_requesting_account_id = true\n")
+          PY
+          args=()
+          if [[ "$TASK" == upgrade ]]; then args=(--from-version v1.13.4 --upgrade-to v1.13.5); fi
+          for example in single-node-publiccloud ha-3cp-publiccloud; do
+            python3 scripts/e2e/run.py "$example" "${args[@]}"
+          done

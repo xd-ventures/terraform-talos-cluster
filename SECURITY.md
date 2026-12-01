@@ -61,3 +61,14 @@ TAILSCALE_OAUTH_CLIENT_SECRET.
    without printing values, posting plan comments or uploading raw artifacts.
 
 See the [substrate issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/329).
+
+The paid workflow also requires OS_REGION_NAME, OVH_ENDPOINT, AWS_REGION,
+AWS_ENDPOINT_URL_S3, TAILNET_DNS_LABEL and the tag:e2e-ci credentials
+TAILSCALE_CI_CLIENT_ID and TAILSCALE_CI_CLIENT_SECRET as environment secrets.
+Set E2E_BUDGET_LIMIT and E2E_BUDGET_CURRENCY as e2e environment variables.
+Enable E2E_ENABLED at repository level after credential validation. The
+run-e2e label requires maintainer authorization, a same-repo pull request
+and environment approval. Permit the refs/pull/*/merge branch pattern in
+the e2e deployment policy when enabling this path. The hourly sweeper and
+nightly upgrade also use this protected environment. Approve scheduled
+deployments promptly, especially the expiry backstop.
