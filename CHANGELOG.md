@@ -9,6 +9,8 @@ per release (never by direct push).
 
 ## [Unreleased]
 
+- Use the published multi-platform Cilium bootstrap image, select fresh install or upgrade from Helm release records and revoke the temporary installer identity after successful or failed Jobs. The image change preserves the configured chart version and existing datapath options.
+
 - Add single-node and three-control-plane Public Cloud fixtures with ephemeral Tailscale keys and a reviewed tailnet policy.
 
 - Add the OVH Public Cloud node adapter and versioned Glance image preparation.
