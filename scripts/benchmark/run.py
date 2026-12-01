@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+"""Run the same load on each isolated three-member fabric fixture."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import subprocess
+import sys
+import time
+
+from etcd_metrics import evaluate
+
+NAMESPACE = "fabric-benchmark"
+SELECTOR = "app=etcd-benchmark"
+ENDPOINT = "https://127.0.0.1:2379"
+TLS = ["--cacert", "/client/ca.crt", "--cert", "/client/admin.crt", "--key", "/client/admin.key"]
+# Per-sender impairment. Each RTT traverses two shaped interfaces.
+PROFILES = {"baseline": (), "metro": ("5ms", "1ms", "0%"),
+            "degraded": ("20ms", "5ms", "0.1%")}
+
+
+class Fixture:
+    def __init__(self, context):
+        self.kubectl = ["kubectl", "--context", context, "-n", NAMESPACE]
+        result = json.loads(self.call("get", "namespace", NAMESPACE, "-o", "json"))
+        if result["metadata"].get("labels", {}).get("ephemeral-fixture") != "true":
+            raise ValueError("The benchmark namespace must belong to an ephemeral fixture")
+        items = json.loads(self.call("get", "pod", "-l", SELECTOR, "-o", "json"))["items"]
+        if len(items) != 3 or len({p["spec"]["nodeName"] for p in items}) != 3:
+            raise ValueError("Expected three benchmark pods on distinct fixture nodes")
+        self.pods = sorted(p["metadata"]["name"] for p in items)
+
+    def call(self, *args, timeout=60):
+        return subprocess.run([*self.kubectl, *args], check=True, capture_output=True,
+                              text=True, timeout=timeout).stdout
+
+    def execute(self, pod, *argv, timeout=60):
+        return self.call("exec", pod, "--", *argv, timeout=timeout)
+
+    def each(self, fn):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            return list(pool.map(fn, self.pods))
+
+    def status(self, pod):
+        data = self.execute(pod, "etcdctl", *TLS, "--endpoints", ENDPOINT,
+                            "endpoint", "status", "-w", "json")
+        status = json.loads(data)[0]["Status"]
+        return status["header"]["cluster_id"], status["header"]["member_id"], status["leader"]
+
+    def scrape(self, pod):
+        return self.execute(pod, "curl", "--max-time", "10", "--fail", "--silent",
+                            *TLS, ENDPOINT + "/metrics")
+
+    def disk(self, pod):
+        raw = self.execute(pod, "fio", "--name=wal", "--filename=/scratch/bench.wal",
+                           "--ioengine=sync", "--rw=write", "--bs=2300", "--fdatasync=1",
+                           "--size=32m", "--time_based", "--runtime=20", "--unlink=1",
+                           "--output-format=json")
+        job = json.loads(raw)["jobs"][0]
+        if job["error"] or job["sync"]["lat_ns"]["N"] <= 0:
+            raise ValueError("fio did not complete the WAL baseline")
+        return job["sync"]["lat_ns"]["percentile"]["99.000000"] / 1e6
+
+
+def benchmark(fixture, profile, interface):
+    initial = fixture.each(fixture.status)
+    clusters, members, leaders = map(set, zip(*initial))
+    if len(clusters) != 1 or len(members) != 3 or len(leaders) != 1 or not leaders <= members:
+        raise ValueError("Expected three etcd members in one cluster with one elected leader")
+    disks = fixture.each(fixture.disk)
+    shaped = []
+    try:
+        # Each helper arms its own watchdog before reporting success.
+        if PROFILES[profile]:
+            for pod in fixture.pods:
+                fixture.execute(pod, "/tools/netem.sh", "start", interface, *PROFILES[profile])
+                shaped.append(pod)
+        first = fixture.each(fixture.scrape)
+        started = time.monotonic()
+        # A fixed 5-minute load floor. Fixed key-space bounds DB growth on the disposable fixture.
+        load = fixture.execute(fixture.pods[0], "timeout", "420", "benchmark", *TLS,
+                               "--endpoints", ENDPOINT, "--clients=4", "put", "--rate=100",
+                               "--total=30000", "--key-space-size=512", "--val-size=1024", timeout=430)
+        if "Error distribution" in load or "Requests/sec" not in load:
+            raise ValueError("etcd benchmark reported request errors or an incomplete summary")
+        last = fixture.each(fixture.scrape)
+        elapsed = time.monotonic() - started
+        if elapsed < 295:
+            raise ValueError("Load terminated before the configured window")
+        reports = [evaluate(a, b) for a, b in zip(first, last)]
+        performance = fixture.execute(fixture.pods[0], "timeout", "100", "etcdctl", *TLS, "--endpoints",
+                        ENDPOINT, "check", "perf", "--load=s", timeout=110)
+        if "PASS" not in performance or "FAIL" in performance:
+            raise ValueError("etcdctl check perf did not pass")
+        stable = fixture.each(fixture.status) == initial
+        return {"profile": profile, "window_seconds": round(elapsed, 2),
+                "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": True,
+                "leader_stable": stable, "passed": stable and all(r["passed"] for r in reports)}
+    finally:
+        for pod in shaped:
+            fixture.execute(pod, "/tools/netem.sh", "stop", interface)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--context", required=True, help="dedicated e2e kubectl context")
+    parser.add_argument("--profile", choices=PROFILES, default="baseline")
+    parser.add_argument("--interface", help="fixture peer-path egress interface for shaped profiles")
+    args = parser.parse_args()
+    if PROFILES[args.profile] and not args.interface:
+        parser.error("--interface is required for a shaped profile")
+    try:
+        report = benchmark(Fixture(args.context), args.profile, args.interface)
+    except subprocess.SubprocessError as exc:
+        # Keep cluster identifiers in kubectl arguments and stderr out of CI artifacts.
+        report = {"passed": False, "profile": args.profile, "error": type(exc).__name__}
+    except (ValueError, KeyError, OSError) as exc:
+        report = {"passed": False, "profile": args.profile, "error": str(exc)}
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

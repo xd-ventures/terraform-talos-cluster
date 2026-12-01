@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: etcd-benchmark
+  namespace: fabric-benchmark
+spec:
+  selector:
+    matchLabels:
+      app: etcd-benchmark
+  template:
+    metadata:
+      labels:
+        app: etcd-benchmark
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: true
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          effect: NoSchedule
+          operator: Exists
+      containers:
+        - name: runner
+          image: BENCH_IMAGE_DIGEST
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_ADMIN"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: ca, mountPath: /client/ca.crt, readOnly: true}
+            - {name: cert, mountPath: /client/admin.crt, readOnly: true}
+            - {name: key, mountPath: /client/admin.key, readOnly: true}
+            - {name: scratch, mountPath: /scratch}
+      volumes:
+        - name: ca
+          hostPath: {path: /system/secrets/etcd/ca.crt, type: File}
+        - name: cert
+          hostPath: {path: /system/secrets/etcd/admin.crt, type: File}
+        - name: key
+          hostPath: {path: /system/secrets/etcd/admin.key, type: File}
+        - name: scratch
+          emptyDir: {sizeLimit: 64Mi}
