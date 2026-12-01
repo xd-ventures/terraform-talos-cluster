@@ -28,8 +28,8 @@ once the matrix hook is installed.
 
 ## Independent cleanup and budget checks
 
-Use the same serialized concurrency group for fixture runs and sweeps.
-Schedule a sweep at least hourly. The TTL defaults to six hours. A killed
+Serialize paid runs and serialize sweeps in a separate concurrency group.
+Schedule the main-only cleanup environment at least hourly. The TTL defaults to six hours. A killed
 runner may omit teardown, including a partial apply that never saved state.
 The sweeper enumerates actual resources in the dedicated regional OpenStack
 project and matches both the e2e ownership tag and the timestamped fixture
@@ -64,3 +64,5 @@ leader and raft term from `talosctl etcd status`. Each member must meet the
 same WAL fsync, backend commit, peer RTT, leader-change and failed-proposal
 criteria used by the fabric benchmark. Missing series and counter resets
 fail the check.
+
+A failed scheduled upgrade opens the module issue **Nightly Talos upgrade failed**. Later failed runs add one link each to the same issue. A failed rerun uses the original run link. If the issue was closed, the next failure reopens it. The reporting job runs on the default branch with issue-writing permission and receives no fixture credentials.

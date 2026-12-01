@@ -61,3 +61,39 @@ TAILSCALE_OAUTH_CLIENT_SECRET.
    without printing values, posting plan comments or uploading raw artifacts.
 
 See the [substrate issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/329).
+
+The paid workflow also requires OS_REGION_NAME, OVH_ENDPOINT, AWS_REGION,
+AWS_ENDPOINT_URL_S3, TAILNET_DNS_LABEL and the tag:e2e-ci credentials
+TAILSCALE_CI_CLIENT_ID and TAILSCALE_CI_CLIENT_SECRET as environment secrets.
+Set E2E_BUDGET_LIMIT and E2E_BUDGET_CURRENCY for both e2e environments.
+After checking the dedicated cleanup grants, set the repository variable
+E2E_CLEANUP_ENABLED to true and verify a main-branch sweep. Set E2E_ENABLED
+to true after the paid identity passes preflight. Clearing E2E_ENABLED stops
+new fixtures while the hourly sweeper continues to remove expired ones. The
+run-e2e label requires maintainer authorization, a same-repo pull request
+and environment approval. The PR workflow has no secrets, checkout or artifacts.
+A default-branch workflow queries GitHub for the triggering actor, PR head and
+label history. It records the immutable commit and label event before deployment
+review, then rechecks both using trusted code after approval. Review that exact
+commit (including its executable scripts) in the deployment job link before
+approving. A force push, changed label or retry of the original request requires
+a new label application. Keep the environment policy at main and v* tags. The nightly upgrade
+uses the reviewer-protected e2e environment.
+
+The main-only e2e-cleanup environment runs the hourly expiry and billing
+job without deployment review. Use separate credentials limited to reading
+billing and inventory, deleting e2e compute/network/image resources, retiring
+fixture devices, and listing/deleting objects in the fixture state prefix.
+Grant its S3 identity explicit access to that prefix. This job has its own
+concurrency group so waiting deployments cannot hold up expiry. Its default
+six-hour TTL exceeds the two-hour lifetime of a running fixture.
+
+For cleanup, use a project-bound OpenStack application credential with
+access rules permitting inventory and deletes for the tagged fixture
+resource classes. Inspect the issued access rules before enabling the schedule. If the cloud does not support creation-denying access rules
+for that identity, keep the unattended job disabled until an equivalent
+restriction is available. The read-only OVH billing key should grant only
+GET on the dedicated project's usage endpoint. Scope the cleanup S3 key
+to list and delete under the regional fixtures prefix and grant no state
+writes. Limit device management to the separate fixture tailnet. Confirm
+that the cleanup identity cannot access resources in the persistent project.
