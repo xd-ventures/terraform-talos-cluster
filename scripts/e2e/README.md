@@ -18,7 +18,12 @@ python3 scripts/e2e/run.py ha-3cp-publiccloud
 
 A different key and resource tag are assigned to each invocation.
 The command checks the expected node count, all Ready conditions, Talos
-cluster health and Cilium status. It reads each node’s applied Talos firewall
+cluster health and Cilium status. On every expected fixture node it checks
+that the admitted agent and cleanup init container drop all default
+capabilities, add only the sets prescribed for Talos, and run unprivileged.
+It verifies successful init completion and reads the running agent's effective
+and bounding capability masks. The runner logs only the completed check and
+node count. It reads each node’s applied Talos firewall
 rules and the Neutron groups attached to its public port. Both Tailscale
 fixtures require matching dual-stack UDP 41641 exposure and role-scoped
 mesh traffic inside the encrypted fabric. It destroys after success or failure.

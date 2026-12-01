@@ -43,10 +43,16 @@ jobs:
 
       - name: Setup terraform-docs
         run: |
+          set -euo pipefail
           # renovate: datasource=github-releases depName=terraform-docs/terraform-docs
           TFDOCS_VERSION="0.20.0"
-          curl -sfL -o tfdocs.tar.gz \
-            "https://github.com/terraform-docs/terraform-docs/releases/download/v${TFDOCS_VERSION}/terraform-docs-v${TFDOCS_VERSION}-linux-amd64.tar.gz"
+          # Published in terraform-docs-v0.20.0.sha256sum alongside the archive.
+          TFDOCS_SHA256="34ae01772412bb11474e6718ea62113e38ff5964ee570a98c69fafe3a6dff286"
+          # Each run attempt gets a fresh signed release redirect.
+          curl --retry 3 --retry-all-errors --retry-max-time 75 --max-time 25 \
+            --fail --show-error --silent --location --output tfdocs.tar.gz \
+            "https://github.com/terraform-docs/terraform-docs/releases/download/v${TFDOCS_VERSION}/terraform-docs-v${TFDOCS_VERSION}-linux-amd64.tar.gz?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "${TFDOCS_SHA256}  tfdocs.tar.gz" | sha256sum --check
           tar -xzf tfdocs.tar.gz terraform-docs
           sudo install terraform-docs /usr/local/bin/
           rm -f tfdocs.tar.gz terraform-docs

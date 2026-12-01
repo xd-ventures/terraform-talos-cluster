@@ -15,6 +15,8 @@ import sys
 import tempfile
 import time
 
+from cilium_capabilities import check_fixture as check_cilium_capabilities
+
 EXAMPLES = {"single-node-publiccloud": 1, "ha-3cp-publiccloud": 3}
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,6 +69,7 @@ def run_example(args):
             execute("cluster health", ["talosctl", "-n", addresses[0], "-e", addresses[0], "health", "--server=false",
                     "--control-plane-nodes", ",".join(addresses), "--wait-timeout=8m"])
             execute("Cilium readiness", ["cilium", "status", "--wait", "--wait-duration=5m"])
+            check_cilium_capabilities(execute, {node["metadata"]["name"] for node in nodes})
             execute("Talos and Neutron firewall parity", [sys.executable, str(ROOT / "scripts/e2e/firewall.py")])
             if expected == 3:
                 execute("three-member etcd health", [sys.executable, str(ROOT / "scripts/e2e/etcd_health.py")])
