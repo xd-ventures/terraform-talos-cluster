@@ -16,3 +16,35 @@ CI also initializes and validates every directory under `examples/`. Add an asse
 The paid fixture workflow is a separate, maintainer-triggered check. Its entry points are `examples/single-node-publiccloud` and `examples/ha-3cp-publiccloud` as those examples land. Each accepted entry has one declared node topology and upgrade mode per matrix row. Changing an input on a Tier 1 configuration creates a new interaction to evaluate for promotion. Adding an unlisted example exercises the credential-free path only.
 
 Verify each live run from initial apply through steady state (Ready nodes, expected etcd membership and workload networking), staged upgrade if selected, post-upgrade health, and deletion of the tagged resources. Publish redacted results and elapsed times. Include failed assertions and teardown outcomes. Use the independent e2e project, identity, state and tailnet with the protected environment. Keep monthly dedicated hardware, optional fabrics and arbitrary combinations in the Tier 2 path. [Fixture credential boundaries](SECURITY.md) · [Support policy](SUPPORT.md)
+
+### Nightly staged upgrade fixture
+
+Use each hourly Public Cloud example with the same Kubernetes release (1.36.2)
+and a fresh Talos v1.13.4 installation. After initial health checks, call
+the upgrade hook from the protected fixture runner, once per topology.
+
+```bash
+python3 scripts/e2e_upgrade.py --fixture examples/single-node-publiccloud \
+  --from-version v1.13.4 --to-version v1.13.5
+```
+
+The runner supplies the fixture's kubeconfig and talosconfig as absolute paths
+in KUBECONFIG and TALOSCONFIG, the pinned v1.13.5 talosctl client, its e2e
+tailnet connection, initialized state, and TF_VAR inputs for the fixture.
+Run the same hook against `examples/ha-3cp-publiccloud` in the next serialized
+job. Teardown remains the caller's responsibility, including after failure.
+
+The hook freezes the captured genesis image for Nova and applies three saved
+plans. Enabling upgrade mode at N−1 should keep boot IDs unchanged. Changing
+the Talos release should reboot every node, and adding the util-linux-tools
+extension at the same release should reboot every node onto a new schematic.
+Each phase verifies Nova IDs, the kube-system namespace and node UIDs, running
+Talos version and schematic, Ready status, Talos cluster health and Cilium
+rollout. An unexpected provider resource change stops the run before apply.
+Only redacted phase and assertion results are emitted. Keep actual plans,
+configs and process diagnostics inside the protected fixture job.
+
+For a new supported version pair, verify the client flags, Kubernetes support
+range and the e2e extensions in the target Factory catalog before advancing
+the scheduled matrix. A local `python3 -m unittest discover -s tests`
+exercises the plan and identity assertions independently of cloud credentials.
