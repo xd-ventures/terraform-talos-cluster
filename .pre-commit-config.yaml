@@ -46,17 +46,20 @@ repos:
           - --hook-config=--create-file-if-not-exist=false
           - --args=--config=.terraform-docs.yml
 
-  # Shell script linting
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
-    hooks:
-      - id: shellcheck
-        args: ['-x']
-
   # License header compliance (replicated from the source repo — ADR-0016
   # decision 1 license continuity)
   - repo: local
     hooks:
+      # The published wheel bundles ShellCheck; a Git checkout forces a source
+      # build that downloads the executable again during hook installation.
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: python
+        additional_dependencies: [shellcheck-py==0.10.0.1]
+        types: [shell]
+        require_serial: true
+        args: ['-x']
       - id: upgrade-assertions
         name: Staged upgrade and fixture assertions
         entry: python3 -B -m unittest discover -s tests
