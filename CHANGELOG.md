@@ -14,6 +14,7 @@ per release (never by direct push).
 - Add the OVH Public Cloud node adapter and versioned Glance image preparation.
 
 ### Added
+- Public root entry point composing the chosen adapters with the cluster core.
 - Single-node state adoption for existing OVH BYOI and staged upgrade triggers, API overrides and consumer output continuity.
 - Optional provider-qualified topology zones on OVH Public Cloud nodes.
 - Talos core for per-node identity, role-specific config, firewall rules and staged image upgrades.
