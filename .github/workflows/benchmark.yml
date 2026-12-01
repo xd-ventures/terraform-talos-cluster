@@ -4,6 +4,12 @@
 name: Talos benchmark integration
 on:
   workflow_dispatch:
+    inputs:
+      series:
+        description: Measurements on the disposable three-VM bridge
+        type: choice
+        options: [baseline, curve]
+        default: baseline
   pull_request:
     paths:
       - ".github/workflows/benchmark.yml"
@@ -38,6 +44,8 @@ jobs:
         run: scripts/benchmark/hosted-fixture.sh create
 
       - name: Generate the Kubernetes criteria report
+        env:
+          BENCHMARK_SERIES: ${{ inputs.series || 'baseline' }}
         run: scripts/benchmark/hosted-fixture.sh benchmark
 
       - name: Destroy the fixture and verify cleanup
@@ -45,9 +53,9 @@ jobs:
         run: scripts/benchmark/hosted-fixture.sh destroy
 
       - name: Retain the criteria report
-        if: always() && hashFiles('benchmark-report.json') != ''
+        if: always() && hashFiles('benchmark-report*.json') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: talos-benchmark-report
-          path: benchmark-report.json
+          path: benchmark-report*.json
           retention-days: 7

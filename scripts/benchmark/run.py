@@ -8,6 +8,7 @@ import argparse
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
+import re
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ import time
 from etcd_metrics import evaluate
 from tailscale_paths import observe_paths
 
+WRITE_CLIENTS = 32
 NAMESPACE = "fabric-benchmark"
 SELECTOR = "app=etcd-benchmark"
 FABRICS = ("tailscale-tun", "tailscale-netstack", "kubespan", "private-network")
@@ -23,6 +25,10 @@ TLS = ["--cacert", "/client/ca.crt", "--cert", "/client/admin.crt", "--key", "/c
 # Per-sender impairment. Each RTT traverses two shaped interfaces.
 PROFILES = {"baseline": (), "metro": ("5ms", "1ms", "0%"),
             "degraded": ("20ms", "5ms", "0.1%")}
+
+
+class WorkloadError(ValueError):
+    """A fixed diagnostic safe to include in a public job log."""
 
 
 class Fixture:
@@ -68,6 +74,24 @@ class Fixture:
             raise ValueError("fio did not complete the WAL baseline")
         return job["sync"]["lat_ns"]["percentile"]["99.000000"] / 1e6
 
+    def write_load(self):
+        # At 100 puts/s, 32 clients allow up to 320 ms per request before the
+        # client pool limits the offered rate. Every fabric uses the same load.
+        try:
+            output = self.execute(self.pods[0], "timeout", "420", "benchmark", *TLS,
+                                  "--endpoints", ENDPOINT, f"--clients={WRITE_CLIENTS}", "put", "--rate=100",
+                                  "--total=30000", "--key-space-size=512", "--val-size=1024", timeout=430)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 124:
+                raise WorkloadError("etcd put workload exceeded 420 seconds") from exc
+            raise WorkloadError(f"etcd put command exited with status {exc.returncode}") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise WorkloadError("etcd put client exceeded 430 seconds") from exc
+        rate = re.search(r"(?m)^[ \t]*Requests/sec:[ \t]*(\d+(?:\.\d+)?)[ \t]*$", output)
+        if "Error distribution" in output or not rate or float(rate.group(1)) <= 0:
+            raise WorkloadError("etcd put workload reported request errors or an incomplete summary")
+        return float(rate.group(1))
+
     def check_perf(self):
         try:
             output = self.execute(self.pods[0], "timeout", "100", "etcdctl", *TLS, "--endpoints",
@@ -104,11 +128,7 @@ def benchmark(fixture, profile, interface, fabric):
         with path_monitor as paths:
             first = fixture.each(fixture.scrape)
             started = time.monotonic()
-            load = fixture.execute(fixture.pods[0], "timeout", "420", "benchmark", *TLS,
-                                   "--endpoints", ENDPOINT, "--clients=4", "put", "--rate=100",
-                                   "--total=30000", "--key-space-size=512", "--val-size=1024", timeout=430)
-            if "Error distribution" in load or "Requests/sec" not in load:
-                raise ValueError("etcd benchmark reported request errors or an incomplete summary")
+            write_rate = fixture.write_load()
             last = fixture.each(fixture.scrape)
             elapsed = time.monotonic() - started
         if elapsed < 295:
@@ -117,6 +137,7 @@ def benchmark(fixture, profile, interface, fabric):
         performance = fixture.check_perf()
         stable = fixture.each(fixture.status) == initial
         return {"profile": profile, "fabric": fabric, "tailscale_paths": paths, "window_seconds": round(elapsed, 2),
+                "write_clients": WRITE_CLIENTS, "write_requests_per_second": write_rate,
                 "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": performance,
                 "leader_stable": stable, "passed": performance and stable and all(r["passed"] for r in reports)}
     finally:
@@ -136,6 +157,8 @@ def main():
         parser.error("--interface is required for a shaped profile")
     try:
         report = benchmark(Fixture(args.context), args.profile, args.interface, args.fabric)
+    except WorkloadError as exc:
+        report = {"passed": False, "profile": args.profile, "fabric": args.fabric, "workload_error": str(exc)}
     except subprocess.SubprocessError as exc:
         # Keep cluster identifiers in kubectl arguments and stderr out of CI artifacts.
         report = {"passed": False, "profile": args.profile, "fabric": args.fabric, "error": type(exc).__name__}
