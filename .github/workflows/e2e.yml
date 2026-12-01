@@ -69,7 +69,12 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
-      - run: python3 -m pip install --quiet -r scripts/e2e/requirements.txt
+      - name: Install e2e SDKs
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/fixture-python"
+          "$RUNNER_TEMP/fixture-python/bin/pip" install --quiet -r scripts/e2e/requirements.txt
+          echo "$RUNNER_TEMP/fixture-python/bin" >> "$GITHUB_PATH"
       - name: Sweep expired inventory and poll usage
         env:
           OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
@@ -140,7 +145,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install e2e SDKs
-        run: python3 -m pip install --quiet -r scripts/e2e/requirements.txt
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/fixture-python"
+          "$RUNNER_TEMP/fixture-python/bin/pip" install --quiet -r scripts/e2e/requirements.txt
+          echo "$RUNNER_TEMP/fixture-python/bin" >> "$GITHUB_PATH"
       - name: Check budget, device count and aged resources
         run: |
           set -euo pipefail
