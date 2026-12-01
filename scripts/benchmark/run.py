@@ -13,6 +13,7 @@ import sys
 import time
 
 from etcd_metrics import evaluate
+from kubespan_paths import observe_etcd_paths
 from tailscale_paths import observe_paths
 
 NAMESPACE = "fabric-benchmark"
@@ -82,7 +83,7 @@ class Fixture:
         return True
 
 
-def benchmark(fixture, profile, interface, fabric):
+def benchmark(fixture, profile, interface, fabric, verify_kubespan=False):
     initial = fixture.each(fixture.status)
     clusters, members, leaders = map(set, zip(*initial))
     if len(clusters) != 1 or len(members) != 3 or len(leaders) != 1 or not leaders <= members:
@@ -97,10 +98,11 @@ def benchmark(fixture, profile, interface, fabric):
                 shaped.append(pod)
         # A fixed 5-minute load floor. Fixed key-space bounds DB growth on the disposable fixture.
         path_monitor = nullcontext(None)
-        if fabric.startswith("tailscale-"):
+        if fabric.startswith("tailscale-") or verify_kubespan:
             members = fixture.execute(fixture.pods[0], "etcdctl", *TLS, "--endpoints", ENDPOINT,
                                       "member", "list", "-w", "json")
-            path_monitor = observe_paths(fixture, json.loads(members)["members"], initial)
+            observe = observe_etcd_paths if verify_kubespan else observe_paths
+            path_monitor = observe(fixture, json.loads(members)["members"], initial)
         with path_monitor as paths:
             first = fixture.each(fixture.scrape)
             started = time.monotonic()
@@ -116,7 +118,8 @@ def benchmark(fixture, profile, interface, fabric):
         reports = [evaluate(a, b) for a, b in zip(first, last)]
         performance = fixture.check_perf()
         stable = fixture.each(fixture.status) == initial
-        return {"profile": profile, "fabric": fabric, "tailscale_paths": paths, "window_seconds": round(elapsed, 2),
+        return {"profile": profile, "fabric": fabric, "tailscale_paths": paths if fabric.startswith("tailscale-") else None,
+                **({"kubespan_paths": paths} if verify_kubespan else {}), "window_seconds": round(elapsed, 2),
                 "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": performance,
                 "leader_stable": stable, "passed": performance and stable and all(r["passed"] for r in reports)}
     finally:
@@ -131,11 +134,14 @@ def main():
     parser.add_argument("--fabric", choices=FABRICS,
                         default="tailscale-tun", help="fabric under measurement")
     parser.add_argument("--interface", help="fixture peer-path egress interface for shaped profiles")
+    parser.add_argument("--verify-kubespan", action="store_true", help="observe all six IPv4 etcd peer streams on WireGuard")
     args = parser.parse_args()
+    if args.verify_kubespan and args.fabric != "kubespan":
+        parser.error("--verify-kubespan requires --fabric kubespan")
     if PROFILES[args.profile] and not args.interface:
         parser.error("--interface is required for a shaped profile")
     try:
-        report = benchmark(Fixture(args.context), args.profile, args.interface, args.fabric)
+        report = benchmark(Fixture(args.context), args.profile, args.interface, args.fabric, args.verify_kubespan)
     except subprocess.SubprocessError as exc:
         # Keep cluster identifiers in kubectl arguments and stderr out of CI artifacts.
         report = {"passed": False, "profile": args.profile, "fabric": args.fabric, "error": type(exc).__name__}

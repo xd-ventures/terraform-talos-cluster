@@ -4,8 +4,13 @@
 """Correlate a selected Cilium IPv4 pod echo with its actual KubeSpan WireGuard peer."""
 from concurrent.futures import ThreadPoolExecutor
 from ipaddress import IPv4Address, ip_address, ip_network
+from itertools import permutations
+import json
 import subprocess
 import time
+from urllib.parse import urlsplit
+
+from tailscale_paths import sample_throughout_load
 
 
 class KubeSpanPathError(ValueError):
@@ -79,3 +84,57 @@ class KubeSpanPaths:
                 "wireguard_minimum_overhead_bytes": 60 if address.version == 4 else 80,
                 "source_peer_tx_delta_bytes": tx_delta, "destination_peer_rx_delta_bytes": rx_delta,
                 "vxlan_inner_pod_echo_observed_on_kubespan": True, "wireguard_handshakes_current": True}
+
+
+def etcd_member_addresses(fixture, members, initial):
+    """Map each source guest to the TLS peer URL advertised by its own etcd member."""
+    endpoints = {}
+    for member in members:
+        urls = member.get("peerURLs") or []
+        if len(urls) != 1 or member["ID"] in endpoints:
+            raise KubeSpanPathError("Expected one advertised endpoint per unique etcd member")
+        url = urlsplit(urls[0])
+        if url.scheme != "https" or url.port != 2380 or not url.hostname:
+            raise KubeSpanPathError("Expected an advertised TLS etcd peer on port 2380")
+        try:
+            endpoints[member["ID"]] = str(IPv4Address(url.hostname))
+        except ValueError:
+            raise KubeSpanPathError("KubeSpan packet verification requires IPv4 etcd peer endpoints") from None
+    ids = {pod: status[1] for pod, status in zip(fixture.pods, initial, strict=True)}
+    if len(set(endpoints.values())) != 3 or set(ids.values()) != set(endpoints):
+        raise KubeSpanPathError("The live identities must match the three advertised etcd endpoints")
+    return {node: endpoints[ids[pod]] for node, pod in fixture.hosts.items()}
+
+
+def observe_etcd_paths(fixture, members, initial):
+    """Observe authenticated members' real peer TCP path during the existing load window."""
+    addresses = etcd_member_addresses(fixture, members, initial)
+    items = json.loads(fixture.call("get", "pod", "-l", "app=kubespan-observer", "-o", "json"))["items"]
+    hosts = {p["spec"]["nodeName"]: p["metadata"]["name"] for p in items}
+    if set(hosts) != set(addresses) or len(items) != 3:
+        raise KubeSpanPathError("Expected one KubeSpan observer on each etcd member")
+    keys = {n: fixture.execute(p, "wg", "show", "kubespan", "public-key").strip() for n, p in hosts.items()}
+    if len(set(keys.values())) != 3 or not all(keys.values()):
+        raise KubeSpanPathError("Expected three KubeSpan peer identities")
+    directions = list(permutations(hosts, 2))
+
+    def observe_pair(pair):
+        source, target = pair
+        host, key = hosts[source], keys[target]
+        address = IPv4Address(addresses[target])
+        if not any(address in ip_network(net.rstrip(",")) for net in peer_values(fixture, host, "allowed-ips", key)):
+            raise KubeSpanPathError("The advertised etcd endpoint must belong to the target WireGuard peer")
+        if not 0 <= time.time() - int(peer_values(fixture, host, "latest-handshakes", key)[0]) <= 240:
+            raise KubeSpanPathError("Expected a current WireGuard handshake with the etcd target")
+        expression = f"tcp port 2380 and src host {addresses[source]} and dst host {address}"
+        try:
+            fixture.execute(host, "timeout", "15", "tcpdump", "-n", "-p", "-Q", "out", "-i", "kubespan",
+                            "-c", "1", "-s", "64", expression, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            raise KubeSpanPathError("No matching outgoing etcd peer packet observed on KubeSpan") from exc
+
+    def sample():
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(observe_pair, directions))
+
+    return sample_throughout_load(sample, 30)

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from kubespan_paths import peer_values, pod_echo_filter
+from kubespan_paths import etcd_member_addresses, peer_values, pod_echo_filter
 
 
 class KubeSpanPathTests(unittest.TestCase):
@@ -19,6 +19,16 @@ class KubeSpanPathTests(unittest.TestCase):
         self.assertEqual(peer_values(fixture, "host", "transfer", "peerB"), ["5", "9"])
         with self.assertRaisesRegex(ValueError, "two other"):
             peer_values(fixture, "host", "transfer", "absent")
+
+    def test_etcd_endpoints_follow_local_member_ids_even_when_the_lists_are_reordered(self):
+        fixture = Mock(pods=["pa", "pb", "pc"], hosts={"n1": "pb", "n2": "pc", "n3": "pa"})
+        statuses = [(11, 3, 1), (11, 1, 1), (11, 2, 1)]
+        members = [{"ID": i, "peerURLs": [f"https://192.0.2.{i}:2380"]} for i in [3, 2, 1]]
+        self.assertEqual(etcd_member_addresses(fixture, members, statuses),
+                         {"n1": "192.0.2.1", "n2": "192.0.2.2", "n3": "192.0.2.3"})
+        members[1]["peerURLs"] = ["https://192.0.2.2:2379"]
+        with self.assertRaisesRegex(ValueError, "2380"):
+            etcd_member_addresses(fixture, members, statuses)
 
     @unittest.skipUnless(shutil.which("tcpdump"), "tcpdump needed to check the compiled packet filter")
     def test_filter_matches_only_selected_inner_and_outer_addresses(self):

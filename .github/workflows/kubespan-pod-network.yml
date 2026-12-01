@@ -22,7 +22,7 @@ jobs:
   paths:
     name: Three-node Cilium VXLAN over KubeSpan
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -44,6 +44,7 @@ jobs:
           tofu -chdir="$work/render" console <<'EXPR' | jq -er . > "$work/patch.json"
           jsonencode({machine={registries={mirrors={"bench.invalid"={endpoints=["http://10.5.0.1:5000"]}}},network={kubespan={enabled=true}}},cluster={allowSchedulingOnControlPlanes=true,discovery={enabled=true,registries={kubernetes={disabled=true},service={endpoint="http://10.5.0.1:3000"}}},network={cni={name="none"}},proxy={disabled=true},inlineManifests=[{name="cilium-install",contents=templatefile("installer.tftpl",{cilium_cli_image=var.cilium_cli_image,cilium_version=var.cilium_version,cilium_settings=["bpf.masquerade=false","bpf.hostLegacyRouting=true"]})}]}})
           EXPR
+          docker build -t localhost:5000/etcd:fixture scripts/benchmark
           docker build --target kubespan-observer -t localhost:5000/kubespan:fixture scripts/benchmark
           # Bind the local discovery registry as soon as the QEMU bridge exists,
           # so Talos can exchange peer identities during control-plane bootstrap.
@@ -102,6 +103,27 @@ jobs:
             and (.fragment_counter_deltas | length == 3)' kubespan-network.json
           cat kubespan-network.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Measure etcd on the observed KubeSpan peer paths
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/talos-host"
+          export KUBECONFIG="$work/kubeconfig" TALOSCONFIG="$work/talosconfig" PATH="$work:$PATH"
+          context=$(kubectl config current-context)
+          docker push localhost:5000/etcd:fixture
+          ref=$(docker image inspect localhost:5000/etcd:fixture --format '{{index .RepoDigests 0}}')
+          digest=${ref##*@}
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 scripts/benchmark/prepare_identity.py --context "$context"
+          sed "s|BENCH_IMAGE_DIGEST|bench.invalid/etcd@$digest|" scripts/benchmark/fixture.yaml.tmpl | kubectl apply -f -
+          kubectl -n fabric-benchmark rollout status ds/etcd-benchmark --timeout=4m
+          result=0
+          python3 scripts/benchmark/run.py --context "$context" --fabric kubespan --verify-kubespan --profile baseline \
+            > kubespan-etcd.json || result=$?
+          cat kubespan-etcd.json
+          jq -e --argjson code "$result" '.fabric == "kubespan" and .profile == "baseline" and .window_seconds >= 295
+            and .kubespan_paths.directions == 6 and .kubespan_paths.sample_rounds >= 3
+            and (.members | length == 3) and (.passed == ($code == 0))' kubespan-etcd.json
+
       - name: Destroy guests and verify service cleanup
         if: always()
         run: |
@@ -116,5 +138,7 @@ jobs:
         if: success()
         with:
           name: kubespan-six-direction-network
-          path: kubespan-network.json
+          path: |
+            kubespan-network.json
+            kubespan-etcd.json
           retention-days: 7

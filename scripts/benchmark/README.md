@@ -71,3 +71,11 @@ byte deltas. It checks the peer's allowed IPs, handshakes, the marked Talos
 route and VXLAN's inner and outer addresses before timing each direction.
 The hosted bridge exercises single-host transport. Cross-provider paths,
 real NAT and the ADR's deployment-shaped etcd decision require separate runs.
+
+
+On the same KubeSpan fixture, `run.py --fabric kubespan --profile baseline
+--verify-kubespan` uses the ordinary etcd load and disk probes. It matches the
+three advertised etcd member IDs and TLS peer endpoints to the guest observers,
+then checks the expected WireGuard peer and an outgoing TCP packet on that peer
+connection in all six directions before, during, and after the write window.
+The report records completed observation rounds and the measured etcd verdict.
