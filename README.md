@@ -3,10 +3,13 @@
 > Provider-agnostic Talos Linux Kubernetes clusters — an OpenTofu module with
 > pluggable node adapters (OVH dedicated servers, OVH Public Cloud).
 
-**Registry address**: `xd-ventures/cluster/talos` (OpenTofu registry; published
-at v1.0.0 — until then, consume via git tag). Terraform is supported
-best-effort via git-tag sources; the HCL avoids OpenTofu-exclusive language
-features.
+The current signed release is [v0.1.0](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.0). Set the module block’s `source` to this Git reference for the root module:
+
+```hcl
+source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git?ref=v0.1.0"
+```
+
+The planned OpenTofu Registry address is `xd-ventures/cluster/talos`. Publication awaits the v1.0 release gates. Terraform support for the Git source is best-effort. [Registry release criteria](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/338)
 
 > **Provenance**: extracted from
 > [xd-ventures/tf-xd-venture-talos01](https://github.com/xd-ventures/tf-xd-venture-talos01)
@@ -24,7 +27,7 @@ The root exposes the provider-independent cluster interface. Choose an adapter f
 ## Layout
 
 ```
-.                        # thin composition module (the registry address resolves here)
+.                        # provider-independent root module
 ├── modules/
 │   ├── talos-core/            # provider-agnostic: secrets, machine configs, bootstrap,
 │   │                          # Cilium, Tailscale identity, role-aware firewall
@@ -32,26 +35,24 @@ The root exposes the provider-independent cluster interface. Choose an adapter f
 │   └── node-ovh-publiccloud/  # OVH Public Cloud adapter (OpenStack)
 ├── examples/
 │   ├── single-node-baremetal/ # the production-shaped configuration
+│   ├── single-node-publiccloud/ # single control plane on an hourly VM
 │   └── ha-3cp-publiccloud/    # 3 control planes on hourly-billable VMs
 └── tests/                     # plan-only / mocked tofu test
 ```
 
-Node adapters implement a uniform contract (node IPs, a provisioned handle, a
-per-node replace trigger) so new providers never change `talos-core`.
-Submodules are individually addressable:
-`xd-ventures/cluster/talos//modules/<name>` (git fallback:
-`git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/<name>?ref=vX.Y.Z`).
+Node adapters supply the core with a node's IP, provisioning handle and replacement trigger. Use the same signed Git tag for the core and adapter. The persistent consumer selects these two submodule sources:
+
+| Module block | `source` |
+| --- | --- |
+| Talos core | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.0` |
+| OVH bare-metal adapter | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.0` |
 
 ## Support tiers (summary)
 
-- **Tier 1** — the blessed `examples/` configurations are the entire e2e
-  matrix (run on `node-ovh-publiccloud`, hourly-billable, ephemeral).
-- **Tier 2** — `node-ovh-baremetal` (monthly-billed hardware: validate +
-  mocked `tofu test` per PR, periodic manual real-hardware validation) and
-  flag-gated alternatives.
+- **Tier 1 targets** are the single-node and three-control-plane OVH Public Cloud examples. A configuration earns end-to-end coverage when its protected, cost-bounded fixture run passes. [Fixture workflows and gates](TESTING.md)
+- **Tier 2** includes the single-node bare-metal example and flag-gated alternatives. The dedicated-server adapter receives validation, mocked contract tests and periodic manual hardware checks. [Support policy](SUPPORT.md)
 
-The way into the Tier 1 matrix is contributing your configuration as a blessed
-example. See the [testing policy](TESTING.md) and [support tiers](SUPPORT.md).
+Contributors can propose another Tier 1 configuration with a working example, assertions and cost-bounded teardown. [Contribution guide](CONTRIBUTING.md)
 
 ## Cross-provider deployment costs
 
