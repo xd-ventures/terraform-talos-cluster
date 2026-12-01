@@ -1,0 +1,56 @@
+# Paid fixture runs
+
+Use the module's protected e2e environment and scoped credentials. Review
+and apply the dedicated tailnet policy first. The runner must be joined
+under `tag:e2e-ci` and have OpenTofu, kubectl, cilium and the pinned
+talosctl installed. Provide the e2e S3 backend settings file in
+`E2E_BACKEND_CONFIG`, the provider environment credentials and
+`TF_VAR_tailnet_dns_label`. Use a private backend file and keep plans,
+raw subprocess logs and kubeconfigs out of artifacts. The runner selects
+a fresh state key and enforces native locking.
+
+Run **one fixture at a time**, under a two-hour job timeout.
+
+```sh
+python3 scripts/e2e/run.py single-node-publiccloud
+python3 scripts/e2e/run.py ha-3cp-publiccloud
+```
+
+A different key and resource tag are assigned to each invocation.
+The command checks the expected node count, all Ready conditions, Talos
+cluster health and Cilium status. It destroys after success or failure.
+The command emits only step status and timings. To exercise a staged
+upgrade, use the same command with `--from-version` and `--upgrade-to`
+once the matrix hook is installed.
+
+## Independent cleanup and budget checks
+
+Use the same serialized concurrency group for fixture runs and sweeps.
+Schedule a sweep at least hourly. The TTL defaults to six hours. A killed
+runner may omit teardown, including a partial apply that never saved state.
+The sweeper enumerates actual resources in the dedicated regional OpenStack
+project and matches both the e2e ownership tag and the timestamped fixture
+tag. Run it in every fixture region. Inspect totals first, then use the
+same command with `--apply` to remove expired resources. An incomplete
+cloud deletion leaves state objects for the next sweep.
+
+```sh
+python3 scripts/e2e/sweep.py
+python3 scripts/e2e/sweep.py --apply
+```
+
+Install the Python dependencies from `requirements.txt` in this directory.
+Provide `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `E2E_STATE_BUCKET` and
+the project, OVH and Tailscale OAuth credentials described in SECURITY.md.
+Set the monthly e2e budget and its billing currency using `E2E_BUDGET_LIMIT`
+and `E2E_BUDGET_CURRENCY`. The process exits unsuccessfully on an API
+failure, when current billed usage reaches the threshold, or when more
+than six tagged nodes exist. Subscribe the operator to failing scheduled
+runs. These alarms depend on billing ingestion delay. Retain immutable
+state versions through the bucket's lifecycle policy.
+
+Cost per run equals the regional VM rate times charged instance-hours
+for the selected fixture, plus Glance storage for its image and S3 traffic.
+Record elapsed time and the OVH usage delta across a real run in issue
+#331, including its billing period. The project is isolated so other
+fixtures can stay idle during that measurement.

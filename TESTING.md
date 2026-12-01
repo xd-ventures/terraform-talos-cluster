@@ -17,6 +17,8 @@ The paid fixture workflow is a separate, maintainer-triggered check. Its entry p
 
 Verify each live run from initial apply through steady state (Ready nodes, expected etcd membership and workload networking), staged upgrade if selected, post-upgrade health, and deletion of the tagged resources. Publish redacted results and elapsed times. Include failed assertions and teardown outcomes. Use the independent e2e project, identity, state and tailnet with the protected environment. Keep monthly dedicated hardware, optional fabrics and arbitrary combinations in the Tier 2 path. [Fixture credential boundaries](SECURITY.md) · [Support policy](SUPPORT.md)
 
+[Paid fixture runner, TTL sweeper and usage alerts](scripts/e2e/README.md)
+
 ### Nightly staged upgrade fixture
 
 Use each hourly Public Cloud example with the same Kubernetes release (1.36.2)
