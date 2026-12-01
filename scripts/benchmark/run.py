@@ -5,6 +5,7 @@
 """Run the same load on each isolated three-member fabric fixture."""
 
 import argparse
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import json
 import subprocess
@@ -12,6 +13,7 @@ import sys
 import time
 
 from etcd_metrics import evaluate
+from tailscale_paths import observe_paths
 
 NAMESPACE = "fabric-benchmark"
 SELECTOR = "app=etcd-benchmark"
@@ -65,7 +67,7 @@ class Fixture:
         return job["sync"]["lat_ns"]["percentile"]["99.000000"] / 1e6
 
 
-def benchmark(fixture, profile, interface):
+def benchmark(fixture, profile, interface, fabric):
     initial = fixture.each(fixture.status)
     clusters, members, leaders = map(set, zip(*initial))
     if len(clusters) != 1 or len(members) != 3 or len(leaders) != 1 or not leaders <= members:
@@ -78,16 +80,22 @@ def benchmark(fixture, profile, interface):
             for pod in fixture.pods:
                 fixture.execute(pod, "/tools/netem.sh", "start", interface, *PROFILES[profile])
                 shaped.append(pod)
-        first = fixture.each(fixture.scrape)
-        started = time.monotonic()
         # A fixed 5-minute load floor. Fixed key-space bounds DB growth on the disposable fixture.
-        load = fixture.execute(fixture.pods[0], "timeout", "420", "benchmark", *TLS,
-                               "--endpoints", ENDPOINT, "--clients=4", "put", "--rate=100",
-                               "--total=30000", "--key-space-size=512", "--val-size=1024", timeout=430)
-        if "Error distribution" in load or "Requests/sec" not in load:
-            raise ValueError("etcd benchmark reported request errors or an incomplete summary")
-        last = fixture.each(fixture.scrape)
-        elapsed = time.monotonic() - started
+        path_monitor = nullcontext(None)
+        if fabric.startswith("tailscale-"):
+            members = fixture.execute(fixture.pods[0], "etcdctl", *TLS, "--endpoints", ENDPOINT,
+                                      "member", "list", "-w", "json")
+            path_monitor = observe_paths(fixture, json.loads(members)["members"], initial)
+        with path_monitor as paths:
+            first = fixture.each(fixture.scrape)
+            started = time.monotonic()
+            load = fixture.execute(fixture.pods[0], "timeout", "420", "benchmark", *TLS,
+                                   "--endpoints", ENDPOINT, "--clients=4", "put", "--rate=100",
+                                   "--total=30000", "--key-space-size=512", "--val-size=1024", timeout=430)
+            if "Error distribution" in load or "Requests/sec" not in load:
+                raise ValueError("etcd benchmark reported request errors or an incomplete summary")
+            last = fixture.each(fixture.scrape)
+            elapsed = time.monotonic() - started
         if elapsed < 295:
             raise ValueError("Load terminated before the configured window")
         reports = [evaluate(a, b) for a, b in zip(first, last)]
@@ -96,7 +104,7 @@ def benchmark(fixture, profile, interface):
         if "PASS" not in performance or "FAIL" in performance:
             raise ValueError("etcdctl check perf did not pass")
         stable = fixture.each(fixture.status) == initial
-        return {"profile": profile, "window_seconds": round(elapsed, 2),
+        return {"profile": profile, "fabric": fabric, "tailscale_paths": paths, "window_seconds": round(elapsed, 2),
                 "fio_fdatasync_p99_ms": disks, "members": reports, "etcdctl_check_perf": True,
                 "leader_stable": stable, "passed": stable and all(r["passed"] for r in reports)}
     finally:
@@ -108,17 +116,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", required=True, help="dedicated e2e kubectl context")
     parser.add_argument("--profile", choices=PROFILES, default="baseline")
+    parser.add_argument("--fabric", choices=("tailscale-tun", "tailscale-netstack", "kubespan", "private-network"),
+                        default="tailscale-tun", help="fabric under measurement")
     parser.add_argument("--interface", help="fixture peer-path egress interface for shaped profiles")
     args = parser.parse_args()
     if PROFILES[args.profile] and not args.interface:
         parser.error("--interface is required for a shaped profile")
     try:
-        report = benchmark(Fixture(args.context), args.profile, args.interface)
+        report = benchmark(Fixture(args.context), args.profile, args.interface, args.fabric)
     except subprocess.SubprocessError as exc:
         # Keep cluster identifiers in kubectl arguments and stderr out of CI artifacts.
-        report = {"passed": False, "profile": args.profile, "error": type(exc).__name__}
+        report = {"passed": False, "profile": args.profile, "fabric": args.fabric, "error": type(exc).__name__}
     except (ValueError, KeyError, OSError) as exc:
-        report = {"passed": False, "profile": args.profile, "error": str(exc)}
+        report = {"passed": False, "profile": args.profile, "fabric": args.fabric, "error": str(exc)}
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 
