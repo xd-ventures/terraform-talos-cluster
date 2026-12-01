@@ -68,8 +68,13 @@ TAILSCALE_CI_CLIENT_ID and TAILSCALE_CI_CLIENT_SECRET as environment secrets.
 Set E2E_BUDGET_LIMIT and E2E_BUDGET_CURRENCY as e2e environment variables.
 Enable E2E_ENABLED at repository level after credential validation. The
 run-e2e label requires maintainer authorization, a same-repo pull request
-and environment approval. Permit the refs/pull/*/merge branch pattern in
-the e2e deployment policy when enabling this path. The nightly upgrade
+and environment approval. The PR workflow has no secrets, checkout or artifacts.
+A default-branch workflow queries GitHub for the triggering actor, PR head and
+label history. It records the immutable commit and label event before deployment
+review, then rechecks both using trusted code after approval. Review that exact
+commit (including its executable scripts) in the deployment job link before
+approving. A force push, changed label or retry of the original request requires
+a new label application. Keep the environment policy at main and v* tags. The nightly upgrade
 uses the reviewer-protected e2e environment.
 
 The main-only e2e-cleanup environment runs the hourly expiry and billing

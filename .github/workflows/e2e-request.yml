@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+# This PR workflow has no credentials, checkout or artifacts.
+name: Request paid e2e fixtures
+run-name: ${{ github.event.label.name }} on PR ${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  request:
+    if: github.event.label.name == 'run-e2e' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "The protected default-branch workflow verifies this request."

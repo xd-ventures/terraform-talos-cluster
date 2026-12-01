@@ -5,8 +5,9 @@
 # Never use pull_request_target for this workflow.
 name: Paid e2e fixtures
 on:
-  pull_request:
-    types: [labeled]
+  workflow_run:
+    workflows: ["Request paid e2e fixtures"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       task:
@@ -20,36 +21,48 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  issues: read
   pull-requests: read
 
 jobs:
   select:
     if: >-
       vars.E2E_ENABLED == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.label.name == 'run-e2e'))
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.display_title, 'run-e2e on PR ')))
     runs-on: ubuntu-24.04
     outputs:
       task: ${{ steps.select.outputs.task }}
+      sha: ${{ steps.guard.outputs.sha || github.sha }}
+      pr: ${{ steps.guard.outputs.pr }}
+      label_id: ${{ steps.guard.outputs.label_id }}
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        if: github.event_name == 'workflow_run'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the original label and record the exact revision for approval
+        if: github.event_name == 'workflow_run'
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/e2e/authorize_pr.py --run-id "$RUN_ID"
       - name: Confirm label provenance and select operation
         id: select
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
           EVENT: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
           TASK: ${{ inputs.task }}
         run: |
           set -euo pipefail
           case "$EVENT" in
-            pull_request)
-              permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .role_name)
-              [[ "$permission" == admin || "$permission" == maintain ]]
-              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -Fxq run-e2e
-              task=install ;;
+            workflow_run) task=install ;;
             schedule)
               if [[ "$CRON" == '12 * * * *' ]]; then task=sweep; else task=upgrade; fi ;;
             workflow_dispatch) task="$TASK" ;;
@@ -99,6 +112,7 @@ jobs:
         run: python3 scripts/e2e/sweep.py --apply
 
   exercise:
+    name: Exercise commit ${{ needs.select.outputs.sha }}
     needs: select
     if: needs.select.outputs.task != 'sweep'
     concurrency:
@@ -106,7 +120,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    environment: e2e
+    environment:
+      name: e2e
+      url: ${{ github.server_url }}/${{ github.repository }}/commit/${{ needs.select.outputs.sha }}
     env:
       OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
       OS_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
@@ -130,19 +146,24 @@ jobs:
       TF_VAR_tailnet_dns_label: ${{ secrets.TAILNET_DNS_LABEL }}
       TASK: ${{ needs.select.outputs.task }}
     steps:
-      - name: Confirm current pull request still has the reviewed revision and label
-        if: github.event_name == 'pull_request'
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        if: github.event_name == 'workflow_run'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck the approved SHA and label event with trusted main code
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
-            jq -e --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" \
-              '.state == "open" and .head.sha == $sha and .head.repo.full_name == $repo and any(.labels[]; .name == "run-e2e")' >/dev/null
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          PR: ${{ needs.select.outputs.pr }}
+          SHA: ${{ needs.select.outputs.sha }}
+          LABEL_ID: ${{ needs.select.outputs.label_id }}
+        run: python3 scripts/e2e/authorize_pr.py --run-id "$RUN_ID" --pr "$PR" --sha "$SHA" --label-id "$LABEL_ID"
+      - name: Check out the exact approved commit
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
+          ref: ${{ needs.select.outputs.sha }}
           persist-credentials: false
       - name: Install e2e SDKs
         run: |
