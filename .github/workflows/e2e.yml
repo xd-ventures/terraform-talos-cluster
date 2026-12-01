@@ -34,14 +34,14 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        startsWith(github.event.workflow_run.display_title, 'run-e2e on PR ')))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       task: ${{ steps.select.outputs.task }}
       sha: ${{ steps.guard.outputs.sha || github.sha }}
       pr: ${{ steps.guard.outputs.pr }}
       label_id: ${{ steps.guard.outputs.label_id }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'workflow_run'
         with:
           ref: ${{ github.sha }}
@@ -77,10 +77,10 @@ jobs:
     concurrency:
       group: e2e-expiry
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install e2e SDKs
@@ -119,7 +119,7 @@ jobs:
     concurrency:
       group: paid-e2e
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     environment:
       name: e2e
@@ -147,7 +147,7 @@ jobs:
       TF_VAR_tailnet_dns_label: ${{ secrets.TAILNET_DNS_LABEL }}
       TASK: ${{ needs.select.outputs.task }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'workflow_run'
         with:
           ref: ${{ github.sha }}
@@ -162,7 +162,7 @@ jobs:
           LABEL_ID: ${{ needs.select.outputs.label_id }}
         run: python3 scripts/e2e/authorize_pr.py --run-id "$RUN_ID" --pr "$PR" --sha "$SHA" --label-id "$LABEL_ID"
       - name: Check out the exact approved commit
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.select.outputs.sha }}
           persist-credentials: false
@@ -178,7 +178,7 @@ jobs:
           python3 scripts/e2e/sweep.py
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: '1.11.5'
+          tofu_version: 'v1.13.11'
           tofu_wrapper: false
       - name: Join e2e tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
@@ -225,7 +225,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (needs.select.result == 'failure' || needs.exercise.result == 'failure')
     needs: [select, exercise]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       issues: write

@@ -4,12 +4,13 @@ Run this on three disposable Talos control-plane nodes. Each member needs a loca
 
 ## Prepare a fixture
 
-Build this directory as a container image, publish it in the e2e registry and record its digest. The runner needs an explicitly selected e2e kubeconfig context. The fixture owner creates a dedicated namespace with `ephemeral-fixture=true` and privileged Pod Security Admission. The helper uses host networking, NET_ADMIN and read-only mounts of just the etcd CA certificate and client keypair. Access to these pods grants control over fixture etcd. Restrict namespace access to the gated fixture runner and destroy the fixture after the experiment.
+Build this directory as a container image, publish it in the e2e registry and record its digest. The runner needs an explicitly selected e2e kubeconfig context. The fixture owner creates a dedicated namespace with `ephemeral-fixture=true` and privileged Pod Security Admission. The helper uses host networking, NET_ADMIN and a read-only Secret containing the etcd CA certificate and client keypair. Set `TALOSCONFIG` to the disposable fixture's client configuration. The preparation command uses its authenticated Talos read API and sends those three files straight to the namespace-scoped Secret. The CA signing key stays on the control plane. Access to these pods grants control over fixture etcd. Restrict namespace access to the gated fixture runner and destroy the fixture after the experiment.
 
 ```bash
 kubectl --context "$E2E_CONTEXT" create namespace fabric-benchmark
 kubectl --context "$E2E_CONTEXT" label namespace fabric-benchmark \
   ephemeral-fixture=true pod-security.kubernetes.io/enforce=privileged
+python3 prepare_identity.py --context "$E2E_CONTEXT"
 sed "s|BENCH_IMAGE_DIGEST|$BENCH_IMAGE_DIGEST|" fixture.yaml.tmpl |
   kubectl --context "$E2E_CONTEXT" apply -f -
 # On either Tailscale arm, give the helper access to the fixture LocalAPI socket.
@@ -50,3 +51,9 @@ python3 pod_network.py --context "$E2E_CONTEXT" --fabric tailscale-tun > pod-net
 The runner checks Cilium tunnel mode and reads the source agent's BPF ipcache for each remote pod. It queries the host route to that tunnel endpoint. This matters when Kubernetes and Cilium use different node interfaces. The reported VXLAN payload budget is an estimate based on that route MTU, subtracting 50 bytes for an IPv4 outer packet or 70 for IPv6. The separately reported DF size is the largest successful ICMP packet through the pod network, up to the source pod route MTU. Linux policy routing and packet marks can affect the actual outer path. The arm name identifies the operator's selected configuration. The report indicates whether the tunnel endpoint matches the destination node IP and whether its route resolves to a recognized fabric interface.
 
 For each of the six directions the runner measures one TCP stream with a two-second warmup and a ten-second measured interval. Fragment and reassembly deltas are host-wide counters spanning the six sequential throughput tests, excluding the MTU probes. Other traffic on those nodes can affect them. Use otherwise idle disposable nodes and retain the result with the corresponding etcd report. The output uses node ordinals and omits IPs and names.
+
+## Hosted integration
+
+The Talos benchmark integration workflow boots three Talos v1.13.5 QEMU guests with Kubernetes v1.36.2 on one disposable GitHub-hosted Linux runner. The guests use a private bridge, three separate etcd disks and a temporary image registry reachable only on the runner loopback and guest bridge. The job builds the helper image from the reviewed revision, verifies three ready control planes, runs the standard Kubernetes benchmark command, then destroys the guests and registry. It uses no cloud, tailnet or production credentials.
+
+Run it from Actions manually or change the benchmark on a pull request. The job checks that the full criteria report agrees with the command's exit status. The measured latency verdict is available in the job summary and seven-day report artifact. The shared-host topology exercises the Kubernetes entry point. The deployment-shaped provider and NAT decisions remain under [fabric validation](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333).
