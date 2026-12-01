@@ -53,8 +53,8 @@ the project, OVH and Tailscale OAuth credentials described in SECURITY.md.
 Set the monthly e2e budget and its billing currency using `E2E_BUDGET_LIMIT`
 and `E2E_BUDGET_CURRENCY`. The process exits unsuccessfully on an API
 failure, when current billed usage reaches the threshold, or when more
-than six tagged nodes exist. Subscribe the operator to failing scheduled
-runs. These alarms depend on billing ingestion delay. Retain immutable
+than six tagged nodes exist. A failed hourly check opens or updates the
+module issue **Hourly e2e sweep failed**. Billing alarms depend on ingestion delay. Retain immutable
 state versions through the bucket's lifecycle policy.
 
 Cost per run equals the regional VM rate times charged instance-hours
@@ -70,7 +70,7 @@ same WAL fsync, backend commit, peer RTT, leader-change and failed-proposal
 criteria used by the fabric benchmark. Missing series and counter resets
 fail the check.
 
-A failed scheduled upgrade opens the module issue **Nightly Talos upgrade failed**. Later failed runs add one link each to the same issue. A failed rerun uses the original run link. If the issue was closed, the next failure reopens it. The reporting job runs on the default branch with issue-writing permission and receives no fixture credentials.
+A failed scheduled upgrade opens the module issue **Nightly Talos upgrade failed**. Each schedule maintains its own issue. A selector failure is reported against the schedule that triggered it. Later failures add one link per run, including across reruns. Maintainers can close a resolved issue. The next failure reopens it. The reporting job runs on the default branch with issue-writing permission and receives no fixture credentials.
 
 The **Talos Cilium runtime** workflow also boots a disposable metal-image QEMU
 guest. It renders the module's Cilium install Job and checks the admitted

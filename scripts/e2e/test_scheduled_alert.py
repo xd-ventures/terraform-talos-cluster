@@ -29,17 +29,17 @@ fields = json.load(sys.stdin) if "--input" in sys.argv else {}
 if os.environ.get("FAIL_READ") and method == "GET":
     sys.exit(1)
 if method == "GET":
-    result = state["issues"] if route == "issues" else state["comments"]
+    result = state["issues"] if route == "issues" else [c for c in state["comments"] if c["route"] == route]
 else:
     state["writes"].append([method, route, fields])
     if route == "issues":
-        result = dict(number=19, state="open", user={"login": "github-actions[bot]"}, **fields)
+        result = dict(number=19 + len(state["issues"]), state="open", user={"login": "github-actions[bot]"}, **fields)
         state["issues"].append(result)
-    elif route == "issues/19":
-        result = next(issue for issue in state["issues"] if issue["number"] == 19)
+    elif method == "PATCH":
+        result = next(issue for issue in state["issues"] if issue["number"] == int(route.split("/")[1]))
         result.update(fields)
-    elif route == "issues/19/comments":
-        result = dict(user={"login": "github-actions[bot]"}, **fields)
+    elif route.endswith("/comments"):
+        result = dict(route=route, user={"login": "github-actions[bot]"}, **fields)
         state["comments"].append(result)
     else:
         sys.exit(2)
@@ -51,7 +51,7 @@ print(json.dumps(result))
 class AlertTests(unittest.TestCase):
     def setUp(self):
         workflow = Path(__file__).resolve().parents[2] / ".github/workflows/e2e.yml"
-        self.job = yaml.safe_load(workflow.read_text())["jobs"]["report-nightly-failure"]
+        self.job = yaml.safe_load(workflow.read_text())["jobs"]["report-scheduled-failure"]
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
@@ -61,7 +61,8 @@ class AlertTests(unittest.TestCase):
         self.store = root / "state.json"
         self.store.write_text(json.dumps({"issues": [], "comments": [], "writes": []}))
         self.env = {"PATH": f"{root}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "example/module",
-                    "GITHUB_SERVER_URL": "https://github.invalid", "FAKE_GH_STATE": str(self.store)}
+                    "GITHUB_SERVER_URL": "https://github.invalid", "FAKE_GH_STATE": str(self.store),
+                    "ALERT_NAME": "Nightly Talos upgrade", "ALERT_KEY": "nightly-upgrade"}
 
     def report(self, run_id, **env):
         return subprocess.run([sys.executable, "-c", self.job["steps"][0]["run"]],
@@ -94,14 +95,38 @@ class AlertTests(unittest.TestCase):
         self.assertNotEqual(self.report(25, FAIL_READ="1").returncode, 0)
         self.assertEqual(self.state()["writes"], [])
 
+    def test_hourly_and_legacy_nightly_alerts_stay_separate(self):
+        state = self.state()
+        state["issues"].append({"number": 19, "state": "open", "title": "Nightly Talos upgrade failed",
+                                "user": {"login": "github-actions[bot]"},
+                                "body": "<!-- module-nightly-upgrade-alert -->\n"
+                                        "[View the failed nightly run](https://github.invalid/example/module/actions/runs/10)"})
+        self.store.write_text(json.dumps(state))
+        hourly = {"ALERT_NAME": "Hourly e2e sweep", "ALERT_KEY": "hourly-sweep"}
+        self.assertEqual(self.report(10).returncode, 0)
+        self.assertEqual(self.report(101, **hourly).returncode, 0)
+        self.assertEqual(self.report(101, **hourly).returncode, 0)
+        self.assertEqual(self.report(102, **hourly).returncode, 0)
+        self.assertEqual(self.report(101).returncode, 0)
+        state = self.state()
+        self.assertEqual([i["title"] for i in state["issues"]], ["Nightly Talos upgrade failed", "Hourly e2e sweep failed"])
+        self.assertEqual([(m, p) for m, p, _ in state["writes"]],
+                         [("POST", "issues"), ("POST", "issues/20/comments"), ("POST", "issues/19/comments")])
+
     def test_reporting_job_uses_only_issue_write_access(self):
         self.assertNotIn("environment", self.job)
         self.assertEqual(self.job["permissions"], {"issues": "write"})
-        self.assertEqual(self.job["steps"][0]["env"], {"GH_TOKEN": "${{ github.token }}"})
+        env = self.job["steps"][0]["env"]
+        self.assertEqual(env["GH_TOKEN"], "${{ github.token }}")
+        self.assertEqual(set(env), {"GH_TOKEN", "ALERT_NAME", "ALERT_KEY"})
+        self.assertIn("Hourly e2e sweep", env["ALERT_NAME"])
+        self.assertIn("nightly-upgrade", env["ALERT_KEY"])
+        self.assertEqual(self.job["needs"], ["select", "exercise", "cleanup"])
+        self.assertEqual(self.job["concurrency"]["queue"], "max")
         guard = self.job["if"]
-        for condition in ("github.event_name == 'schedule'", "github.event.schedule == '42 1 * * *'",
-                          "github.event.repository.default_branch", "needs.exercise.result == 'failure'",
-                          "needs.select.result == 'failure'"):
+        for condition in ("github.event_name == 'schedule'", "github.event.repository.default_branch",
+                          "github.event.schedule == '42 1 * * *' && (needs.select.result == 'failure' || needs.exercise.result == 'failure')",
+                          "github.event.schedule == '12 * * * *' && (needs.select.result == 'failure' || needs.cleanup.result == 'failure')"):
             self.assertIn(condition, guard)
 
 

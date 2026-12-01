@@ -219,24 +219,27 @@ jobs:
             python3 scripts/e2e/run.py "$example" "${args[@]}"
           done
 
-  report-nightly-failure:
+  report-scheduled-failure:
     if: >-
-      always() && github.event_name == 'schedule' && github.event.schedule == '42 1 * * *' &&
+      always() && github.event_name == 'schedule' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (needs.select.result == 'failure' || needs.exercise.result == 'failure')
-    needs: [select, exercise]
+      ((github.event.schedule == '42 1 * * *' && (needs.select.result == 'failure' || needs.exercise.result == 'failure')) ||
+       (github.event.schedule == '12 * * * *' && (needs.select.result == 'failure' || needs.cleanup.result == 'failure')))
+    needs: [select, exercise, cleanup]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       issues: write
     concurrency:
-      group: nightly-upgrade-failure-issue
-      cancel-in-progress: false
+      group: ${{ github.event.schedule == '12 * * * *' && 'hourly-sweep-failure-issue' || 'nightly-upgrade-failure-issue' }}
+      queue: max
     steps:
-      - name: Report the failed nightly run
+      - name: Report the failed scheduled run
         shell: python
         env:
           GH_TOKEN: ${{ github.token }}
+          ALERT_NAME: ${{ github.event.schedule == '12 * * * *' && 'Hourly e2e sweep' || 'Nightly Talos upgrade' }}
+          ALERT_KEY: ${{ github.event.schedule == '12 * * * *' && 'hourly-sweep' || 'nightly-upgrade' }}
         run: |
           import itertools
           import json
@@ -245,9 +248,10 @@ jobs:
 
           repo = os.environ["GITHUB_REPOSITORY"]
           run_url = f'{os.environ["GITHUB_SERVER_URL"]}/{repo}/actions/runs/{int(os.environ["GITHUB_RUN_ID"])}'
-          link = f"[View the failed nightly run]({run_url})"
-          title = "Nightly Talos upgrade failed"
-          marker = "<!-- module-nightly-upgrade-alert -->"
+          target = f"({run_url})"
+          link = f"[View the failed run]{target}"
+          title = os.environ["ALERT_NAME"] + " failed"
+          marker = f'<!-- module-{os.environ["ALERT_KEY"]}-alert -->'
           bot = "github-actions[bot]"
 
           def api(path, method="GET", **fields):
@@ -269,15 +273,15 @@ jobs:
                     if "pull_request" not in issue and issue["user"]["login"] == bot
                     and (marker in (issue["body"] or "") or issue["title"] == title)]
           if len(alerts) > 1:
-              raise SystemExit("Multiple nightly alert issues already exist; reconcile them before retrying.")
+              raise SystemExit("Multiple matching alert issues already exist. Reconcile them before retrying.")
           if not alerts:
-              api("issues", "POST", title=title, body=f"{marker}\nThe scheduled Talos upgrade failed. {link}")
+              api("issues", "POST", title=title, body=f"{marker}\n{title}. {link}")
           else:
               issue = alerts[0]
               path = f'issues/{int(issue["number"])}'
               if issue["state"] == "closed":
                   api(path, "PATCH", state="open")
-              if link not in (issue["body"] or "") and not any(
-                  c["user"]["login"] == bot and link in (c["body"] or "") for c in records(path + "/comments")
+              if target not in (issue["body"] or "") and not any(
+                  c["user"]["login"] == bot and target in (c["body"] or "") for c in records(path + "/comments")
               ):
-                  api(path + "/comments", "POST", body=f"The scheduled Talos upgrade failed. {link}")
+                  api(path + "/comments", "POST", body=f"{title}. {link}")
