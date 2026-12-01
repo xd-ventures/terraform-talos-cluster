@@ -41,5 +41,9 @@ spec:
           secret:
             secretName: etcd-benchmark-client
             defaultMode: 0400
+            items:
+              - {key: ca.crt, path: ca.crt}
+              - {key: admin.crt, path: admin.crt}
+              - {key: admin.key, path: admin.key}
         - name: scratch
           emptyDir: {sizeLimit: 64Mi}

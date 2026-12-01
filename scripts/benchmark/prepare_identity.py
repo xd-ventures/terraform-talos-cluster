@@ -13,14 +13,21 @@ import sys
 NAMESPACE = "fabric-benchmark"
 
 
+def execute(command, description, payload=None):
+    try:
+        return subprocess.run(command, input=payload, check=True, capture_output=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        # Kubectl/Talos arguments and diagnostics can identify a private environment.
+        raise ValueError(f"{description} failed ({type(exc).__name__})") from None
+
+
 def prepare(context, talosconfig):
     kubectl = ["kubectl", "--context", context, "-n", NAMESPACE]
-    namespace = json.loads(subprocess.check_output([*kubectl, "get", "namespace", NAMESPACE, "-o", "json"]))
+    namespace = json.loads(execute([*kubectl, "get", "namespace", NAMESPACE, "-o", "json"], "Namespace check"))
     if namespace["metadata"].get("labels", {}).get("ephemeral-fixture") != "true":
         raise ValueError("The benchmark namespace must belong to a disposable fixture")
-    nodes = json.loads(subprocess.check_output(
-        [*kubectl, "get", "nodes", "-l", "node-role.kubernetes.io/control-plane", "-o", "json"]
-    ))["items"]
+    nodes = json.loads(execute([*kubectl, "get", "nodes", "-l", "node-role.kubernetes.io/control-plane",
+                                "-o", "json"], "Control-plane inventory"))["items"]
     if len(nodes) != 3:
         raise ValueError("Expected three control-plane nodes in the selected fixture")
     addresses = [a["address"] for a in nodes[0]["status"]["addresses"] if a["type"] == "InternalIP"]
@@ -32,15 +39,14 @@ def prepare(context, talosconfig):
     talosctl = ["talosctl", "--talosconfig", talosconfig, "-e", addresses[0], "-n", addresses[0]]
     data = {}
     for filename in ("ca.crt", "admin.crt", "admin.key"):
-        pem = subprocess.run([*talosctl, "read", f"/system/secrets/etcd/{filename}"],
-                             check=True, capture_output=True, timeout=30).stdout
+        pem = execute([*talosctl, "read", f"/system/secrets/etcd/{filename}"], f"Talos read of {filename}")
         if not pem.startswith(b"-----BEGIN "):
             raise ValueError("Talos returned an invalid fixture etcd credential")
         data[filename] = base64.b64encode(pem).decode("ascii")
     secret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
               "metadata": {"name": "etcd-benchmark-client", "namespace": NAMESPACE}, "data": data}
-    subprocess.run([*kubectl, "apply", "--server-side", "--field-manager=talos-benchmark", "-f", "-"],
-                   input=json.dumps(secret), text=True, capture_output=True, check=True, timeout=30)
+    execute([*kubectl, "apply", "--server-side", "--field-manager=talos-benchmark", "-f", "-"],
+            "Benchmark Secret apply", json.dumps(secret).encode())
 
 
 if __name__ == "__main__":
