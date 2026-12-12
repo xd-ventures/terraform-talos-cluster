@@ -7,46 +7,83 @@ on:
   workflow_dispatch:
   pull_request:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  preflight:
+  exercise:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
+    timeout-minutes: 10
     environment: e2e
     steps:
-      - name: Check that the isolated fixture credentials are configured
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install fixture SDKs
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/fixture-python"
+          "$RUNNER_TEMP/fixture-python/bin/pip" install --quiet -r scripts/e2e/requirements.txt
+      - name: Check fixture settings and read-only access
         env:
-          OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
-          OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}
-          OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
           OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
           OS_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
           OS_USERNAME: ${{ secrets.OS_USERNAME }}
           OS_PASSWORD: ${{ secrets.OS_PASSWORD }}
-          E2E_STATE_BUCKET: ${{ secrets.E2E_STATE_BUCKET }}
+          OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
+          OS_USER_DOMAIN_NAME: Default
+          OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
+          OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
+          OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}
+          OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
-          TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
-          OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
-          OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
           AWS_REGION: ${{ secrets.AWS_REGION }}
           AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
-          TAILNET_DNS_LABEL: ${{ secrets.TAILNET_DNS_LABEL }}
+          E2E_STATE_BUCKET: ${{ secrets.E2E_STATE_BUCKET }}
+          E2E_BUDGET_LIMIT: ${{ vars.E2E_BUDGET_LIMIT }}
+          E2E_BUDGET_CURRENCY: ${{ vars.E2E_BUDGET_CURRENCY }}
+          TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          TF_VAR_tailnet_dns_label: ${{ secrets.TAILNET_DNS_LABEL }}
           TAILSCALE_CI_CLIENT_ID: ${{ secrets.TAILSCALE_CI_CLIENT_ID }}
           TAILSCALE_CI_CLIENT_SECRET: ${{ secrets.TAILSCALE_CI_CLIENT_SECRET }}
-        shell: bash
+        run: '"$RUNNER_TEMP/fixture-python/bin/python" scripts/e2e/preflight.py e2e'
+
+  cleanup:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: e2e-cleanup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install fixture SDKs
         run: |
           set -euo pipefail
-          for name in OVH_APPLICATION_KEY OVH_APPLICATION_SECRET OVH_CONSUMER_KEY \
-              OS_AUTH_URL OS_PROJECT_ID OS_USERNAME OS_PASSWORD E2E_STATE_BUCKET \
-              AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TAILSCALE_OAUTH_CLIENT_ID \
-              TAILSCALE_OAUTH_CLIENT_SECRET OVH_ENDPOINT OS_REGION_NAME AWS_REGION AWS_ENDPOINT_URL_S3 \
-              TAILNET_DNS_LABEL TAILSCALE_CI_CLIENT_ID TAILSCALE_CI_CLIENT_SECRET; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing environment secret $name"
-              exit 1
-            fi
-          done
+          python3 -m venv "$RUNNER_TEMP/fixture-python"
+          "$RUNNER_TEMP/fixture-python/bin/pip" install --quiet -r scripts/e2e/requirements.txt
+      - name: Check cleanup settings and read-only access
+        env:
+          OS_AUTH_URL: ${{ secrets.OS_AUTH_URL }}
+          OS_AUTH_TYPE: v3applicationcredential
+          OS_APPLICATION_CREDENTIAL_ID: ${{ secrets.OS_APPLICATION_CREDENTIAL_ID }}
+          OS_APPLICATION_CREDENTIAL_SECRET: ${{ secrets.OS_APPLICATION_CREDENTIAL_SECRET }}
+          E2E_PROJECT_ID: ${{ secrets.OS_PROJECT_ID }}
+          OS_REGION_NAME: ${{ secrets.OS_REGION_NAME }}
+          OVH_ENDPOINT: ${{ secrets.OVH_ENDPOINT }}
+          OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
+          OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}
+          OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+          E2E_STATE_BUCKET: ${{ secrets.E2E_STATE_BUCKET }}
+          E2E_BUDGET_LIMIT: ${{ vars.E2E_BUDGET_LIMIT }}
+          E2E_BUDGET_CURRENCY: ${{ vars.E2E_BUDGET_CURRENCY }}
+          TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+        run: '"$RUNNER_TEMP/fixture-python/bin/python" scripts/e2e/preflight.py e2e-cleanup'
