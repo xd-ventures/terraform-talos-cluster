@@ -64,7 +64,7 @@ repos:
         name: Staged upgrade and fixture assertions
         entry: python3 -B -m unittest discover -s tests
         language: system
-        files: '(^modules/talos-core/scripts/rolling_upgrade|^scripts/e2e_upgrade|^scripts/e2e/(run|cilium_capabilities)|^tests/test_(.*upgrade|cilium_capabilities))\.py$'
+        files: '(^modules/talos-core/scripts/rolling_upgrade|^scripts/e2e_upgrade|^scripts/e2e/(run|cluster_health|cilium_capabilities)|^tests/test_(.*upgrade|cluster_health|cilium_capabilities))\.py$'
         pass_filenames: false
       - id: license-eye
         name: License header check (SPDX)

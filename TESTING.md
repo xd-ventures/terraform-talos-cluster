@@ -41,8 +41,12 @@ plans. Enabling upgrade mode at N−1 should keep boot IDs unchanged. Changing
 the Talos release should reboot every node, and adding the util-linux-tools
 extension at the same release should reboot every node onto a new schematic.
 Each phase verifies Nova IDs, the kube-system namespace and node UIDs, running
-Talos version and schematic, Ready status, Talos cluster health and Cilium
-rollout. An unexpected provider resource change stops the run before apply.
+Talos version and schematic. The fresh install and each of the three upgrade
+phases must pass the same cluster checks. These cover Ready control planes,
+Talos health, Cilium status and agent capabilities, DNS from a new Pod,
+and parity between the Talos and Neutron firewall rules. The HA fixture
+also checks the three etcd voters over a 60-second window after each phase.
+An unexpected provider resource change stops the run before apply.
 Only redacted phase and assertion results are emitted. Keep actual plans,
 configs and process diagnostics inside the protected fixture job.
 

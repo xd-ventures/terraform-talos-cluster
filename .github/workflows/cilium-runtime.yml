@@ -11,6 +11,7 @@ on:
       - modules/talos-core/variables.tf
       - modules/talos-core/cilium-settings.tf
       - scripts/e2e/cilium_capabilities.py
+      - scripts/e2e/workload-dns.sh
 
 permissions:
   contents: read
@@ -86,51 +87,7 @@ jobs:
               raise RuntimeError("expected one disposable VM")
           check_fixture(execute, {nodes[0]["metadata"]["name"]})
           PY
-          kubectl -n kube-system rollout status deployment/coredns --timeout=3m
-          kubectl create -f - <<'POD'
-          apiVersion: v1
-          kind: Pod
-          metadata:
-            name: dns-test
-          spec:
-            restartPolicy: Never
-            activeDeadlineSeconds: 100
-            automountServiceAccountToken: false
-            securityContext:
-              runAsNonRoot: true
-              runAsUser: 65532
-              seccompProfile:
-                type: RuntimeDefault
-            containers:
-              - name: dns-test
-                image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-                command:
-                  - sh
-                  - -ec
-                  - |
-                    for attempt in 1 2 3 4 5 6 7 8 9 10; do
-                      if nslookup -type=A kubernetes.default.svc.cluster.local.; then exit 0; fi
-                      sleep 2
-                    done
-                    exit 1
-                securityContext:
-                  allowPrivilegeEscalation: false
-                  readOnlyRootFilesystem: true
-                  capabilities:
-                    drop: [ALL]
-          POD
-          terminated='{.status.containerStatuses[0].state.terminated.reason}'
-          if ! kubectl wait --for="jsonpath=$terminated" pod/dns-test --timeout=2m ||
-              [[ "$(kubectl get pod dns-test -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}')" != 0 ]]; then
-            kubectl describe pod dns-test
-            kubectl logs dns-test || true
-            kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
-            kubectl -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns -o wide
-            exit 1
-          fi
-          expected=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')
-          kubectl logs dns-test | tee "$RUNNER_TEMP/fixture-dns.log"
-          awk -v expected="$expected" '$NF == expected {found=1} END {exit !found}' "$RUNNER_TEMP/fixture-dns.log"
+          scripts/e2e/workload-dns.sh
 
       - name: Verify the IPv4 VXLAN MTU in the agent and a new Pod
         if: matrix.fabric == 'tailscale'

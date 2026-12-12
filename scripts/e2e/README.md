@@ -9,7 +9,14 @@ talosctl installed. Provide the e2e S3 backend settings file in
 raw subprocess logs and kubeconfigs out of artifacts. The runner selects
 a fresh state key and enforces native locking.
 
-Run **one fixture at a time**, under a two-hour job timeout.
+Run **one fixture at a time**, under a two-hour job timeout. The paid job
+records its start before setup. Both examples and all upgrade phases use
+that clock, reserving 25 minutes for destruction, separate time for graceful
+process shutdown, and two minutes for runner overhead. On a timeout, the runner interrupts OpenTofu and waits for it to
+save partial state and release the native S3 lock before starting destroy.
+An unresponsive process gets 45 seconds before forced termination. The
+hourly sweep covers a killed runner. A standalone invocation starts its own
+clock.
 
 ```sh
 python3 scripts/e2e/run.py single-node-publiccloud
@@ -23,13 +30,17 @@ that the admitted agent and cleanup init container drop all default
 capabilities, add only the sets prescribed for Talos, and run unprivileged.
 It verifies successful init completion and reads the running agent's effective
 and bounding capability masks. The runner logs only the completed check and
-node count. It reads each node’s applied Talos firewall
+node count. A new unprivileged Pod must resolve the Kubernetes service to
+its actual ClusterIP. The runner deletes the probe after each check. It
+reads each node’s applied Talos firewall
 rules and the Neutron groups attached to its public port. Both Tailscale
 fixtures require matching dual-stack UDP 41641 exposure and role-scoped
 mesh traffic inside the encrypted fabric. It destroys after success or failure.
 The command emits only step status and timings. To exercise a staged
-upgrade, use the same command with `--from-version` and `--upgrade-to`
-once the matrix hook is installed.
+upgrade, use the same command with `--from-version` and `--upgrade-to`.
+The same health checks run on the initial installation, after enabling
+upgrade mode, after the version change and after the schematic change.
+A failed check stops the matrix and the runner attempts teardown.
 
 ## Independent cleanup and budget checks
 

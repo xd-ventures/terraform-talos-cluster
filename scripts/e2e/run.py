@@ -4,7 +4,6 @@
 
 """Apply one isolated fixture, check health and always attempt teardown."""
 import argparse
-import json
 import os
 from pathlib import Path
 import re
@@ -15,7 +14,8 @@ import sys
 import tempfile
 import time
 
-from cilium_capabilities import check_fixture as check_cilium_capabilities
+from cluster_health import check_cluster
+from time_budget import DESTROY_SECONDS, DRIVER_GRACE, INTERRUPT_SECONDS, run_with_timeout, work_deadline, work_timeout
 
 EXAMPLES = {"single-node-publiccloud": 1, "ha-3cp-publiccloud": 3}
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,17 +29,27 @@ def run_example(args):
         raise ValueError("invalid fixture region")
     backend = Path(os.environ["E2E_BACKEND_CONFIG"]).resolve(strict=True)
     env = dict(os.environ, TF_VAR_fixture_name=fixture, TF_IN_AUTOMATION="true", TF_INPUT="0")
+    deadline = work_deadline(int(env.get("E2E_JOB_STARTED_AT", time.time())))
+    env["E2E_WORK_DEADLINE"] = str(deadline)
     if args.upgrade_to and not args.from_version:
         raise ValueError("an upgrade needs an initial version")
     if args.from_version:
         env["TF_VAR_talos_version"] = args.from_version
 
-    def execute(label, argv, *, capture=False, redacted_errors=False, timeout=600):
+    def execute(label, argv, *, capture=False, public_progress=False, redacted_errors=False, timeout=600, teardown=False):
+        if not teardown:
+            timeout = work_timeout(deadline, timeout)
+            if public_progress:
+                # The nested driver stops its own commands at the same deadline.
+                # Let it exit before the outer timeout can interrupt that cleanup.
+                timeout += DRIVER_GRACE
         print(f"Starting {label}", flush=True)
         started = time.monotonic()
-        result = subprocess.run(argv, cwd=example, env=env, timeout=timeout,
-                                stdin=subprocess.DEVNULL, stderr=None if redacted_errors else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE if capture else subprocess.DEVNULL, text=True)
+        stdout = subprocess.PIPE if capture else subprocess.DEVNULL
+        result = run_with_timeout(argv, cwd=example, env=env, timeout=timeout,
+                                  stdout=None if public_progress else stdout,
+                                  stderr=None if public_progress or redacted_errors else subprocess.DEVNULL,
+                                  grace=DRIVER_GRACE if public_progress else INTERRUPT_SECONDS)
         if result.returncode:
             raise RuntimeError(f"{label} exited with status {result.returncode}")
         print(f"Passed {label} ({time.monotonic() - started:.0f}s)", flush=True)
@@ -62,26 +72,17 @@ def run_example(args):
                 ) as stream:
                     stream.write(value)
 
-            execute("node readiness", ["kubectl", "wait", "node", "--all", "--for=condition=Ready", "--timeout=8m"])
-            raw = execute("node inventory", ["kubectl", "get", "nodes", "-o", "json"], capture=True)
-            nodes = json.loads(raw)["items"]
             expected = EXAMPLES[args.example]
-            if len(nodes) != expected or any("node-role.kubernetes.io/control-plane" not in n["metadata"]["labels"] for n in nodes):
-                raise ValueError("unexpected control-plane inventory")
-            addresses = [next(a["address"] for a in n["status"]["addresses"] if a["type"] == "InternalIP") for n in nodes]
-            execute("cluster health", ["talosctl", "-n", addresses[0], "-e", addresses[0], "health", "--server=false",
-                    "--control-plane-nodes", ",".join(addresses), "--wait-timeout=8m"])
-            execute("Cilium readiness", ["cilium", "status", "--wait", "--wait-duration=5m"])
-            check_cilium_capabilities(execute, {node["metadata"]["name"] for node in nodes})
-            execute("Talos and Neutron firewall parity", [sys.executable, str(ROOT / "scripts/e2e/firewall.py")])
-            if expected == 3:
-                execute("three-member etcd health", [sys.executable, str(ROOT / "scripts/e2e/etcd_health.py")])
             if args.upgrade_to:
                 execute("staged upgrade matrix", [sys.executable, str(ROOT / "scripts/e2e_upgrade.py"),
-                        "--fixture", str(example), "--from-version", args.from_version,
-                        "--to-version", args.upgrade_to], timeout=3600)
+                        "--fixture", str(example), "--expected-control-planes", str(expected),
+                        "--from-version", args.from_version, "--to-version", args.upgrade_to],
+                        public_progress=True, timeout=None)
+            else:
+                check_cluster(execute, expected)
         finally:
-            execute("fixture destroy", ["tofu", "destroy", "-auto-approve", "-lock-timeout=3m"], timeout=1500)
+            execute("fixture destroy", ["tofu", "destroy", "-auto-approve", "-lock-timeout=3m"],
+                    timeout=DESTROY_SECONDS, teardown=True)
 
 
 def interrupt(signum, frame):
@@ -97,6 +98,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, interrupt)
     try:
         run_example(args)
+    except KeyboardInterrupt:
+        sys.exit(130)
     except Exception as exc:
         # State and provider output contain credentials and identifiers.
         print(f"Fixture failed ({type(exc).__name__}): see the last step above", file=sys.stderr)

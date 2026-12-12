@@ -149,6 +149,10 @@ jobs:
       TF_VAR_tailnet_dns_label: ${{ secrets.TAILNET_DNS_LABEL }}
       TASK: ${{ needs.select.outputs.task }}
     steps:
+      - name: Record the start of the shared two-hour fixture job
+        run: |
+          set -euo pipefail
+          date +E2E_JOB_STARTED_AT=%s >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'workflow_run'
         with:
