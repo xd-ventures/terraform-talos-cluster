@@ -38,7 +38,7 @@ jobs:
 
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: 1.11.5
+          tofu_version: v1.13.11
           tofu_wrapper: false
 
       - name: Setup Trivy
@@ -61,7 +61,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.12'
+          python-version: '3.15'
 
       - name: Release declaration inventory
         run: |
