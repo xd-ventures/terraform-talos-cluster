@@ -4,7 +4,6 @@
 
 """Apply one isolated fixture, check health and always attempt teardown."""
 import argparse
-import json
 import os
 from pathlib import Path
 import re
@@ -15,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from cilium_capabilities import check_fixture as check_cilium_capabilities
+from cluster_health import check_cluster
 
 EXAMPLES = {"single-node-publiccloud": 1, "ha-3cp-publiccloud": 3}
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,12 +33,13 @@ def run_example(args):
     if args.from_version:
         env["TF_VAR_talos_version"] = args.from_version
 
-    def execute(label, argv, *, capture=False, timeout=600):
+    def execute(label, argv, *, capture=False, public_progress=False, timeout=600):
         print(f"Starting {label}", flush=True)
         started = time.monotonic()
+        stdout = subprocess.PIPE if capture else subprocess.DEVNULL
         result = subprocess.run(argv, cwd=example, env=env, timeout=timeout,
                                 stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE if capture else subprocess.DEVNULL, text=True)
+                                stdout=None if public_progress else stdout, text=True)
         if result.returncode:
             raise RuntimeError(f"{label} exited with status {result.returncode}")
         print(f"Passed {label} ({time.monotonic() - started:.0f}s)", flush=True)
@@ -59,24 +59,14 @@ def run_example(args):
                 ) as stream:
                     stream.write(value)
 
-            execute("node readiness", ["kubectl", "wait", "node", "--all", "--for=condition=Ready", "--timeout=8m"])
-            raw = execute("node inventory", ["kubectl", "get", "nodes", "-o", "json"], capture=True)
-            nodes = json.loads(raw)["items"]
             expected = EXAMPLES[args.example]
-            if len(nodes) != expected or any("node-role.kubernetes.io/control-plane" not in n["metadata"]["labels"] for n in nodes):
-                raise ValueError("unexpected control-plane inventory")
-            addresses = [next(a["address"] for a in n["status"]["addresses"] if a["type"] == "InternalIP") for n in nodes]
-            execute("cluster health", ["talosctl", "-n", addresses[0], "-e", addresses[0], "health", "--server=false",
-                    "--control-plane-nodes", ",".join(addresses), "--wait-timeout=8m"])
-            execute("Cilium readiness", ["cilium", "status", "--wait", "--wait-duration=5m"])
-            check_cilium_capabilities(execute, {node["metadata"]["name"] for node in nodes})
-            execute("Talos and Neutron firewall parity", [sys.executable, str(ROOT / "scripts/e2e/firewall.py")])
-            if expected == 3:
-                execute("three-member etcd health", [sys.executable, str(ROOT / "scripts/e2e/etcd_health.py")])
             if args.upgrade_to:
                 execute("staged upgrade matrix", [sys.executable, str(ROOT / "scripts/e2e_upgrade.py"),
-                        "--fixture", str(example), "--from-version", args.from_version,
-                        "--to-version", args.upgrade_to], timeout=3600)
+                        "--fixture", str(example), "--expected-control-planes", str(expected),
+                        "--from-version", args.from_version, "--to-version", args.upgrade_to],
+                        public_progress=True, timeout=3600)
+            else:
+                check_cluster(execute, expected)
         finally:
             execute("fixture destroy", ["tofu", "destroy", "-auto-approve", "-lock-timeout=3m"], timeout=1500)
 

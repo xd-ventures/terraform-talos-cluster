@@ -14,6 +14,9 @@ import sys
 import uuid
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "e2e"))
+from cluster_health import check_cluster
+
 
 class CheckFailed(Exception):
     """An assertion with a public, identifier-free message."""
@@ -28,11 +31,12 @@ class FixtureState:
     schematic: str
 
 
-def command(args, cwd):
+def command(args, cwd, *, label=None, timeout=3600):
     # Both plans and command diagnostics can carry inventory and credentials.
-    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=3600)
+    result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
-        raise CheckFailed(f"{args[0]} {args[1]} exited {result.returncode}")
+        operation = label or " ".join(args[:2])
+        raise CheckFailed(f"{operation} exited {result.returncode}")
     return result.stdout.strip()
 
 
@@ -56,27 +60,27 @@ def check_plan(plan):
         raise CheckFailed("Upgrade plan is missing the staged upgrade action")
 
 
-def inspect_fixture(cwd, version):
+def inspect_fixture(cwd, version, expected=None):
     def output(key):
         return json.loads(command(["tofu", "output", "-json", key], cwd))
+
+    def execute(label, argv, *, capture=False):
+        print(f"Checking {label}", flush=True)
+        return command(argv, cwd, label=label, timeout=600)
 
     instances = output("instance_ids")
     match = re.fullmatch(r"https://factory\.talos\.dev/image/([a-f0-9]{64})/(v[0-9.]+)/[^/]+", output("image_url"))
     if not match or match[2] != version:
         raise CheckFailed("Image Factory output has the wrong version or schematic format")
     schematic = match[1]
-    command(["talosctl", "health", "--server=false", "--wait-timeout", "10m"], cwd)
-    command(["kubectl", "rollout", "status", "-n", "kube-system", "daemonset/cilium", "--timeout=5m"], cwd)
-    nodes = json.loads(command(["kubectl", "get", "nodes", "-o", "json"], cwd))["items"]
-    if not instances or len(nodes) != len(instances):
-        raise CheckFailed("Ready node inventory size differs from Nova inventory")
+    if not instances or (expected is not None and len(instances) != expected):
+        raise CheckFailed("Nova inventory size differs from the expected fixture topology")
+    nodes = check_cluster(execute, len(instances))
     boots = {}
     uids = set()
     for node in nodes:
         uid = node["metadata"]["uid"]
         status = node["status"]
-        if not any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]):
-            raise CheckFailed("Kubernetes reports a node that is not Ready")
         address = next(a["address"] for a in status["addresses"] if a["type"] == "InternalIP")
         talos = ["talosctl", "-n", address, "-e", address]
         info = command(talos + ["version"], cwd).partition("Server:")[2]
@@ -110,13 +114,14 @@ def check_transition(before, after, phase):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", required=True, type=Path)
+    parser.add_argument("--expected-control-planes", type=int)
     parser.add_argument("--from-version", default="v1.13.4")
     parser.add_argument("--to-version", default="v1.13.5")
     args = parser.parse_args()
     cwd = args.fixture.resolve()
     if not all(os.environ.get(key) for key in ("KUBECONFIG", "TALOSCONFIG")):
         raise CheckFailed("Dedicated fixture kubeconfig and talosconfig are required")
-    before = inspect_fixture(cwd, args.from_version)
+    before = inspect_fixture(cwd, args.from_version, args.expected_control_planes)
     genesis = json.loads(command(["tofu", "output", "-json", "image_url"], cwd))
     extensions = json.loads(os.getenv("TF_VAR_extensions", '["siderolabs/tailscale"]'))
     added = "siderolabs/util-linux-tools"
@@ -135,7 +140,7 @@ def main():
                      f"-var=talos_version={version}", f"-var=extensions={json.dumps(selected)}"], cwd)
             check_plan(json.loads(command(["tofu", "show", "-json", path], cwd)))
             command(["tofu", "apply", "-input=false", path], cwd)
-            after = inspect_fixture(cwd, version)
+            after = inspect_fixture(cwd, version, args.expected_control_planes)
             check_transition(before, after, phase)
             before = after
             print(f"ok - {phase} transition preserved cluster identity", flush=True)
