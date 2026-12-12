@@ -3,10 +3,10 @@
 > Provider-agnostic Talos Linux Kubernetes clusters — an OpenTofu module with
 > pluggable node adapters (OVH dedicated servers, OVH Public Cloud).
 
-The current signed release is [v0.1.0](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.0). Set the module block’s `source` to this Git reference for the root module:
+The persistent consumer runs the signed `v0.1.1` release. Use the following Git source for the root module. The tagged README gives the input and output tables for that exact release. [Release notes](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.1) · [Tagged module reference](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.1/README.md#inputs)
 
 ```hcl
-source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git?ref=v0.1.0"
+source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git?ref=v0.1.1"
 ```
 
 The planned OpenTofu Registry address is `xd-ventures/cluster/talos`. Publication awaits the v1.0 release gates. Terraform support for the Git source is best-effort. [Registry release criteria](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/338)
@@ -40,12 +40,12 @@ The root exposes the provider-independent cluster interface. Choose an adapter f
 └── tests/                     # plan-only / mocked tofu test
 ```
 
-Node adapters supply the core with a node's IP, provisioning handle and replacement trigger. Use the same signed Git tag for the core and adapter. The persistent consumer selects these two submodule sources:
+Node adapters supply the core with a node's IP, provisioning handle and replacement trigger. The persistent consumer pins its two submodules to the same signed tag. Update the two references together and review their plan in the consumer repository. [Deployed wrapper](https://github.com/xd-ventures/tf-xd-venture-talos01/blob/4abd6f7/modules/talos-cluster/main.tf) · [Consumer release update](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527)
 
 | Module block | `source` |
 | --- | --- |
-| Talos core | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.0` |
-| OVH bare-metal adapter | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.0` |
+| Talos core | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.1` |
+| OVH bare-metal adapter | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.1` |
 
 ## Support tiers (summary)
 
@@ -56,7 +56,7 @@ Contributors can propose another Tier 1 configuration with a working example, as
 
 ## Cross-provider deployment costs
 
-Estimate the monthly outbound bytes per source billing pool before choosing replica placement. Include storage rebuilds, etcd replication, registry pulls and observability exports. Compare node savings with projected overage and alert at 80% of the included allowance or earlier if projected spend exceeds those savings. The consumer maintains the provider references, measurement protocol and worked example. [Cross-provider cost model](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/460)
+Estimate the monthly outbound bytes per source billing pool before choosing replica placement. Include storage rebuilds, etcd replication, registry pulls and observability exports. Compare node savings with projected overage and alert when usage reaches 80% of the included allowance or when the seven-day rate projects exhaustion before reset. For uncapped plans, compare projected spend with the compute saving. The consumer maintains the provider references, measurement protocol and worked example. [Cross-provider cost model](https://github.com/xd-ventures/tf-xd-venture-talos01/blob/main/docs/guides/CROSS_PROVIDER_NETWORK.md)
 
 ## Usage
 
