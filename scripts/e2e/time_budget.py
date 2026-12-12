@@ -16,7 +16,10 @@ RUNNER_MARGIN = 2 * 60
 
 
 def work_deadline(start):
-    return start + JOB_SECONDS - DESTROY_SECONDS - RUNNER_MARGIN
+    # A hung matrix can use one grace window for its inner command and one
+    # for the driver. Destruction then has its own full timeout and grace.
+    shutdown = 2 * DRIVER_GRACE + DESTROY_SECONDS + INTERRUPT_SECONDS
+    return start + JOB_SECONDS - shutdown - RUNNER_MARGIN
 
 
 def work_timeout(deadline, maximum=None):
@@ -34,10 +37,10 @@ def run_with_timeout(argv, *, cwd, timeout, stdout, stderr, env=None, grace=INTE
             out, err = process.communicate(timeout=timeout)
         except (subprocess.TimeoutExpired, KeyboardInterrupt):
             # Signal the CLI first. Its providers must stay alive while it checkpoints.
-            process.send_signal(signal.SIGINT)
             try:
+                process.send_signal(signal.SIGINT)
                 process.communicate(timeout=grace)
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 # The child has its own process group. Bound unresponsive descendants too.
                 try:
                     os.killpg(process.pid, signal.SIGKILL)

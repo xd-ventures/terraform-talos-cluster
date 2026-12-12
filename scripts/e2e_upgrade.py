@@ -156,8 +156,11 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         sys.exit(130)
-    except (CheckFailed, OSError, StopIteration, KeyError, ValueError,
-            subprocess.TimeoutExpired) as error:
-        # A TimeoutExpired string includes the command line.
-        print(str(error) if isinstance(error, CheckFailed) else type(error).__name__, file=sys.stderr)
+    except CheckFailed as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
+    except Exception as error:
+        # The paid job forwards these diagnostics. SDK and subprocess exceptions
+        # may contain an identifier or a command line.
+        print(f"Upgrade failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)

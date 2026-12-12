@@ -48,7 +48,7 @@ def run_example(args):
         stdout = subprocess.PIPE if capture else subprocess.DEVNULL
         result = run_with_timeout(argv, cwd=example, env=env, timeout=timeout,
                                   stdout=None if public_progress else stdout,
-                                  stderr=None if redacted_errors else subprocess.DEVNULL,
+                                  stderr=None if public_progress or redacted_errors else subprocess.DEVNULL,
                                   grace=DRIVER_GRACE if public_progress else INTERRUPT_SECONDS)
         if result.returncode:
             raise RuntimeError(f"{label} exited with status {result.returncode}")

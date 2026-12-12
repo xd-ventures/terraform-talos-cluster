@@ -11,8 +11,8 @@ a fresh state key and enforces native locking.
 
 Run **one fixture at a time**, under a two-hour job timeout. The paid job
 records its start before setup. Both examples and all upgrade phases use
-that clock, reserving 25 minutes for destruction and two minutes for runner
-overhead. On a timeout, the runner interrupts OpenTofu and waits for it to
+that clock, reserving 25 minutes for destruction, separate time for graceful
+process shutdown, and two minutes for runner overhead. On a timeout, the runner interrupts OpenTofu and waits for it to
 save partial state and release the native S3 lock before starting destroy.
 An unresponsive process gets 45 seconds before forced termination. The
 hourly sweep covers a killed runner. A standalone invocation starts its own
