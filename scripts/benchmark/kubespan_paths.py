@@ -10,10 +10,10 @@ import subprocess
 import time
 from urllib.parse import urlsplit
 
-from tailscale_paths import sample_throughout_load
+from observations import BenchmarkError, capture, sample_throughout_load
 
 
-class KubeSpanPathError(ValueError):
+class KubeSpanPathError(BenchmarkError):
     """An address-free diagnostic for a missing peer or data-plane observation."""
 
 
@@ -121,7 +121,7 @@ def etcd_member_addresses(fixture, members, initial):
     return {node: endpoints[ids[pod]] for node, pod in fixture.hosts.items()}
 
 
-def observe_etcd_paths(fixture, members, initial):
+def observe_etcd_paths(fixture, members, initial, load_active=None):
     """Observe authenticated members' real peer TCP path during the existing load window."""
     addresses = etcd_member_addresses(fixture, members, initial)
     items = json.loads(fixture.call("get", "pod", "-l", "app=kubespan-observer", "-o", "json"))["items"]
@@ -132,6 +132,7 @@ def observe_etcd_paths(fixture, members, initial):
     if len(set(keys.values())) != 3 or not all(keys.values()):
         raise KubeSpanPathError("Expected three KubeSpan peer identities")
     directions = list(permutations(hosts, 2))
+    ordinals = {node: fixture.pods.index(pod) + 1 for node, pod in fixture.hosts.items()}
 
     def observe_pair(pair):
         source, target = pair
@@ -142,18 +143,20 @@ def observe_etcd_paths(fixture, members, initial):
         tx = int(peer_values(fixture, host, "transfer", key)[1])
         rx = int(peer_values(fixture, hosts[target], "transfer", keys[source])[0])
         expression = f"tcp port 2380 and src host {addresses[source]} and dst host {address}"
-        try:
-            fixture.execute(host, "timeout", "15", "tcpdump", "-n", "-p", "-Q", "out", "-i", "kubespan",
-                            "-c", "1", "-s", "64", expression, timeout=20)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            raise KubeSpanPathError("No matching outgoing etcd peer packet observed on KubeSpan") from exc
+        fixture.execute(host, "timeout", "15", "tcpdump", "-n", "-p", "-Q", "out", "-i", "kubespan",
+                        "-c", "1", "-s", "64", expression, timeout=20)
         if (int(peer_values(fixture, host, "transfer", key)[1]) <= tx
                 or int(peer_values(fixture, hosts[target], "transfer", keys[source])[0]) <= rx):
             raise KubeSpanPathError("The chosen source and target WireGuard peers did not transfer etcd traffic")
         current_handshake(fixture, host, key)
 
+    def probe(pair):
+        _, failure = capture(observe_pair, pair)
+        source, target = pair
+        return ordinals[source], ordinals[target], failure
+
     def sample():
         with ThreadPoolExecutor(max_workers=6) as pool:
-            list(pool.map(observe_pair, directions))
+            return list(pool.map(probe, directions))
 
-    return sample_throughout_load(sample, 30)
+    return sample_throughout_load(sample, 30, "kubespan_etcd_peer", load_active)

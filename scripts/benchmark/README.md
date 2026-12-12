@@ -33,7 +33,22 @@ Each shaped profile adds a root qdisc on the specified egress interface of every
 
 Each report gives the worst per-peer and per-member classic-histogram p99 from deltas across a 30,000-write, 100 writes/s load window. All profiles use 32 synchronous clients and the same aggregate rate cap. Four clients can become the bottleneck above 40 ms per write. Each report records the achieved writes/s. A workload timeout leaves the profile incomplete. Idle or missing peers, changed membership, a process restart and unsupported histograms fail the run. Success requires WAL fsync p99 below 10 ms, backend commit below 25 ms, peer RTT below 50 ms, stable leadership, zero failed proposals and a passing small etcdctl performance test. fio measures the disk independently. Retain reports for failed profiles as well. Test metric calculations with `python3 -m unittest discover` from this directory.
 
-Select the actual arm with `--fabric` using `tailscale-tun`, `tailscale-netstack`, `kubespan` or `private-network`. The two Tailscale arms require each etcd member's advertised peer address to belong to the local Tailscale identity. The helpers send discovery pings in all six directions before and after the write window, and repeat every ten seconds during the load. A relayed or unanswered sample fails the run. The report includes the number of complete rounds and omits member addresses and peer names. A passing run records sampled paths for that fixture and interval.
+Select the actual arm with `--fabric` using `tailscale-tun`, `tailscale-netstack`, `kubespan` or `private-network`. The two Tailscale arms require each etcd member's advertised peer address to belong to the local Tailscale identity. The helpers probe all six directions before and after the write window and repeat every ten seconds during it. A missed or relayed probe fails the run. Sampling continues so the report covers the remaining directions and rounds.
+
+The JSON report uses one-based member numbers in the same order as `members`.
+`metrics_window` counts attempted and successful scrapes at each boundary.
+A failed scrape names the operation, stage and member. Curl exit 28 appears
+as `"reason": "timeout", "exit_code": 28`. A timeout in the outer command
+also has reason `timeout`. When a member lacks a valid pair of scrapes,
+its entry has `metrics_complete: false`, and `metrics_window.complete` is
+false. Other valid member measurements remain available.
+
+`tailscale_paths` and the optional `kubespan_paths` report attempted and
+successful directional probes. Each failure records the operation, stage,
+round, source, target and reason. A passing path report includes at least
+one round before, during and after the write window. The CLI exits with
+status 1 when required evidence is missing. Hosted jobs retain the partial
+JSON artifact for diagnosis.
 
 For the fabric decision, measure the cross-provider/region topology with NAT and collect the pod-network report below. A passing etcd report is one input to the full cross-provider/NAT comparison. [Fabric decision and required arms](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333)
 
