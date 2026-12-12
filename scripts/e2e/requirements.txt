@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-boto3==1.44.15
+boto3==1.44.23
 openstacksdk==4.26.0
 ovh==1.2.0
 PyYAML==6.0.4
