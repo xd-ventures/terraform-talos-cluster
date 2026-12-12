@@ -50,7 +50,7 @@ one round before, during and after the write window. The CLI exits with
 status 1 when required evidence is missing. Hosted jobs retain the partial
 JSON artifact for diagnosis.
 
-For the fabric decision, measure the cross-provider/region topology with NAT and collect the pod-network report below. A passing etcd report is one input to the full cross-provider/NAT comparison. [Fabric decision and required arms](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333)
+For the fabric decision, measure the cross-provider/region topology with NAT and collect the pod-network report below. A passing etcd report is one input to the full cross-provider/NAT comparison. [Placement and comparison criteria](../../docs/network-placement.md)
 
 ## Pod network measurements
 
@@ -71,7 +71,7 @@ For each of the six directions the runner measures one TCP stream with a two-sec
 
 The Talos benchmark integration workflow boots three Talos v1.13.5 QEMU guests with Kubernetes v1.36.2 on one disposable GitHub-hosted Linux runner. The guests use a private bridge, three separate etcd disks and a temporary image registry reachable only on the runner loopback and guest bridge. The job builds the helper image from the reviewed revision, verifies three ready control planes, runs the standard Kubernetes benchmark command, then destroys the guests and registry. It uses no cloud, tailnet or production credentials.
 
-Run it from Actions manually or change the benchmark on a pull request. The job checks that the full criteria report agrees with the command's exit status. The measured latency verdict is available in the job summary and seven-day report artifact. The shared-host topology exercises the Kubernetes entry point. The deployment-shaped provider and NAT decisions remain under [fabric validation](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333).
+Run it from Actions manually or change the benchmark on a pull request. The job checks that the full criteria report agrees with the command's exit status. The measured latency verdict is available in the job summary and seven-day report artifact. The shared-host topology exercises the Kubernetes entry point. Provider and NAT validation requires a separate [multi-site measurement](../../docs/network-placement.md).
 
 For a shared-host impairment curve, dispatch this workflow with
 `series=curve`. It runs baseline, metro and degraded measurements on the

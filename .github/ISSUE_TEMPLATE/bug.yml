@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a problem with the module, an adapter or a documented example.
+title: "fix: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a suspected vulnerability, use [private vulnerability reporting](https://github.com/xd-ventures/terraform-talos-cluster/security/advisories/new). Use synthetic resource names in public examples. Keep credentials, generated machine configs, kubeconfigs, state and saved plans private.
+  - type: input
+    id: version
+    attributes:
+      label: Module release or Git commit
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the example or adapter, node roles, and the OpenTofu, Talos and Kubernetes versions.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can a maintainer reproduce the problem?
+      description: A minimal configuration, a mocked test or a sequence of commands is helpful.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include the failing operation and a redacted diagnostic if available.
+    validations:
+      required: true

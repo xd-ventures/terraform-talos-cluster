@@ -14,10 +14,13 @@ range, Talos/Kubernetes compatibility matrix) is published in SUPPORT.md.
 
 ## Supply-chain posture
 
+The default GitHub Actions token is read-only. Workflows request write access in the jobs that publish release artifacts, report failures or upload security results. Private vulnerability reporting, secret scanning and push protection are enabled on this repository. Open a private advisory with the affected module tag, impact and a minimal sanitized reproduction. Keep deployment credentials and OpenTofu state in the operator's own backend.
+
+CodeQL analyzes Python and Actions workflows. OpenSSF Scorecard assesses the public repository and publishes its own results. Critical IaC misconfigurations fail the Trivy merge check. Dependabot alerts and Renovate track dependencies. [CodeQL runs](https://github.com/xd-ventures/terraform-talos-cluster/actions/workflows/codeql.yml) · [Scorecard results](https://scorecard.dev/viewer/?uri=github.com/xd-ventures/terraform-talos-cluster)
+
 - Releases are **signed, manually-created tags**; a `v*` tag ruleset blocks
   tag updates and deletions (immutable releases).
-- Consumers should **exact-pin** the module version (`= x.y.z`, never `~>`)
-  and advance it only via reviewed bump PRs.
+- Pin each Git source to the same reviewed signed tag. Update the pins together in a pull request and inspect the resulting plan.
 - CI runs without cloud credentials; paid e2e is maintainer-gated in a
   reviewer-protected environment. `pull_request_target` is banned.
 - The `repo.cdx.json` CycloneDX
@@ -32,6 +35,17 @@ range, Talos/Kubernetes compatibility matrix) is published in SUPPORT.md.
   additional dependencies. Local actions and hooks belong to the recorded
   source commit. These assets apply to releases cut from revisions containing
   the corresponding inventory workflows.
+
+## Repository protections
+
+The default branch requires a pull request, resolved review threads, verified commit signatures and three GitHub Actions checks. The release tag rules restrict creation to repository administrators and protect published tags from updates and deletion. The admin script installs missing rulesets by name. Use the effective branch rules to verify the live settings. [Merge check definitions](.github/rulesets/merge-checks.json) · [Ruleset setup](scripts/provision-rulesets.sh)
+
+```sh
+gh api repos/xd-ventures/terraform-talos-cluster/rules/branches/main
+gh api repos/xd-ventures/terraform-talos-cluster/actions/permissions/workflow
+```
+
+External Actions references are pinned to full commit SHAs. When changing the pre-commit or Trivy release archive, update its version and SHA-256 together using the upstream release digest. Both the IaC gate and the SBOM job use the same Trivy installer.
 
 ## Provisioning and rotating fixture credentials
 
@@ -76,7 +90,7 @@ TAILSCALE_OAUTH_CLIENT_SECRET.
    mode. The runner join credentials and tailnet DNS label are checked for
    presence. Fork pull requests skip both jobs.
 
-See the [substrate issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/329).
+The [fixture preflight](.github/workflows/e2e-preflight.yml) checks the required settings and performs read-only inventory calls. The [fixture guide](scripts/e2e/README.md) explains how to verify teardown and cost limits.
 
 The paid workflow also requires OS_REGION_NAME, OVH_ENDPOINT, AWS_REGION,
 AWS_ENDPOINT_URL_S3, TAILNET_DNS_LABEL and the tag:e2e-ci credentials

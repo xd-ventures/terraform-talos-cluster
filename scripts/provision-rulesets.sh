@@ -2,12 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-# Provision the repository rulesets (#321, ADR-0016 decision 5). Run ONCE by a
-# repo admin AFTER the repo is public (rulesets need a public repo or Pro):
+# Install missing repository rulesets as a repository administrator:
 #
 #   ./scripts/provision-rulesets.sh
 #
-# Creates three rulesets:
+# Rulesets managed here:
 #   1. "v* tags immutable"          — update/delete blocked, NO bypass
 #                                     (releases are immutable for everyone)
 #   2. "v* tag creation restricted" — only repo admins create release tags
@@ -15,17 +14,27 @@
 #   3. "main protection"            — PRs only, code-owner review, no
 #                                     force-push/delete
 #
-# Verify afterwards (expected: the delete is REJECTED):
-#   git tag v0.0.0-rulesettest && git push origin v0.0.0-rulesettest
-#   git push --delete origin v0.0.0-rulesettest   # must FAIL
-#   # cleanup: temporarily set ruleset 1 enforcement=disabled, delete, re-enable
+#   4. "Module merge checks"        — signed commits and successful module CI
+#
+# Read back the effective branch rules with gh api repos/OWNER/REPO/rules/branches/main.
 
 set -euo pipefail
 
 REPO="${1:-xd-ventures/terraform-talos-cluster}"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+existing="$(gh api --paginate "repos/${REPO}/rulesets?includes_parents=false&per_page=100" --jq '.[].name')"
 
-echo "== 1/3: v* tags immutable =="
-gh api "repos/${REPO}/rulesets" -X POST --input - <<'JSON'
+create_missing() {
+  local name="$1"
+  if grep -Fxq -- "$name" <<< "$existing"; then
+    echo "Already configured: $name"
+    return
+  fi
+  gh api "repos/${REPO}/rulesets" -X POST --input - --silent
+  echo "Created: $name"
+}
+
+create_missing "v* tags immutable" <<'JSON'
 {
   "name": "v* tags immutable",
   "target": "tag",
@@ -36,8 +45,7 @@ gh api "repos/${REPO}/rulesets" -X POST --input - <<'JSON'
 }
 JSON
 
-echo "== 2/3: v* tag creation restricted =="
-gh api "repos/${REPO}/rulesets" -X POST --input - <<'JSON'
+create_missing "v* tag creation restricted" <<'JSON'
 {
   "name": "v* tag creation restricted",
   "target": "tag",
@@ -48,8 +56,7 @@ gh api "repos/${REPO}/rulesets" -X POST --input - <<'JSON'
 }
 JSON
 
-echo "== 3/3: main protection =="
-gh api "repos/${REPO}/rulesets" -X POST --input - <<'JSON'
+create_missing "main protection" <<'JSON'
 {
   "name": "main protection",
   "target": "branch",
@@ -71,4 +78,4 @@ gh api "repos/${REPO}/rulesets" -X POST --input - <<'JSON'
 }
 JSON
 
-echo "All rulesets created. Verify tag immutability per the header comment."
+create_missing "Module merge checks" < "$script_dir/../.github/rulesets/merge-checks.json"

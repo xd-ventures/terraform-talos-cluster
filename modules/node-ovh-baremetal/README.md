@@ -1,6 +1,6 @@
 # node-ovh-baremetal
 
-OVH dedicated-server node adapter: the BYOI reinstall machinery (config drive, reinstall task, replace trigger), kept adapter-internal. **Tier 2 for e2e**: validate + mocked `tofu test` per PR + periodic manual real-hardware validation (monthly-billed hardware cannot be provisioned per-PR; #337 tracks the hourly Metal spike).
+OVH dedicated-server node adapter: the BYOI reinstall machinery (config drive, reinstall task, replace trigger), kept adapter-internal. **Tier 2 for e2e**: validate + mocked `tofu test` per PR + periodic manual real-hardware validation (monthly-billed dedicated servers require a separate hardware trial).
 
 Instantiate the adapter once per server with stable map keys. Import the existing dedicated server at `module.<adapter>["<key>"].ovh_dedicated_server.this` before applying. Supply a machine configuration rendered for that server. It can contain a single-use Tailscale key and must stay in protected state.
 
@@ -14,8 +14,7 @@ Set `zone` to a provider-qualified site and pass the returned labels to the node
 
 For emergency access the `scripts/` directory contains the OVH iKVM, rescue-boot, normal-boot, task and config-drive inspection helpers. Pass the server service name explicitly to the API helpers or run from a consumer exposing `server_id`. They use the operator's OVH credentials and the `ovh` Python package.
 
-Addressable as `xd-ventures/cluster/talos//modules/node-ovh-baremetal` (git fallback:
-`git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=vX.Y.Z`).
+Use `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.1` for the signed release. [Release and support status](../../README.md#use-a-release)
 
 ### Adopting existing state
 

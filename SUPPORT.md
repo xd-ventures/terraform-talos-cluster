@@ -4,7 +4,7 @@ The two OVH Public Cloud examples are the Tier 1 targets. To qualify a configura
 
 | Configuration | Coverage |
 | --- | --- |
-| [Single-node](examples/single-node-publiccloud) and [three-control-plane](examples/ha-3cp-publiccloud) OVH Public Cloud examples | Tier 1 targets. Live install, health and teardown evidence is tracked in [#331](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/331). Staged upgrade evidence is tracked in [#334](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/334). |
+| [Single-node](examples/single-node-publiccloud) and [three-control-plane](examples/ha-3cp-publiccloud) OVH Public Cloud examples | Tier 1 targets. Live install, health, staged upgrades and teardown are pending the protected runs. [Release criteria](https://github.com/xd-ventures/terraform-talos-cluster/issues/84) · [Fixture run history](https://github.com/xd-ventures/terraform-talos-cluster/actions/workflows/e2e.yml) |
 | Single-node dedicated server | Tier 2. CI validates and tests the adapter contract. Maintainers periodically exercise the configuration on dedicated hardware. |
 | Other node mixes, storage variants, KubeSpan and provider-private fabrics | Tier 2. Input validation, plan contracts and occasional manual runs. Community-supported. |
 

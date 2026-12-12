@@ -16,7 +16,7 @@ The cluster endpoint is independent of node identity. Allocate its address or DN
 
 ## Fabric and addresses
 
-Fabric selection is opt-in pending the ADR-0017 benchmark. For the Tailscale fabric, pin etcd's advertised/listen subnets and kubelet's valid node subnets to the tailnet **before the first multi-node join**. The extension runs in TUN mode. For the default 1280-byte Tailscale TUN interface, the module passes `MTU=1280` to Cilium. Cilium subtracts 50 bytes for IPv4 VXLAN and installs a 1230-byte route in each Pod. An explicit `cilium_mtu` overrides the underlying link size. The fabric uses legacy host routing and disables BPF masquerade. Choose etcd heartbeat and election values from measured peer RTT and pass the same values to all members. Changes to etcd subnet pins and extra arguments take effect on reboot. For ClusterMesh, supply distinct pod CIDRs and a unique cluster ID per cluster.
+Fabric selection is opt-in pending deployment measurements. [Benchmark criteria](../../scripts/benchmark/README.md) For the Tailscale fabric, pin etcd's advertised/listen subnets and kubelet's valid node subnets to the tailnet **before the first multi-node join**. The extension runs in TUN mode. For the default 1280-byte Tailscale TUN interface, the module passes `MTU=1280` to Cilium. Cilium subtracts 50 bytes for IPv4 VXLAN and installs a 1230-byte route in each Pod. An explicit `cilium_mtu` overrides the underlying link size. The fabric uses legacy host routing and disables BPF masquerade. Choose etcd heartbeat and election values from measured peer RTT and pass the same values to all members. Changes to etcd subnet pins and extra arguments take effect on reboot. For ClusterMesh, supply distinct pod CIDRs and a unique cluster ID per cluster.
 
 With firewalling enabled the node needs its configured Tailscale identity at first boot. Ingress defaults to block. The following table lists additional mesh sources for configured node CIDRs. The single-node profile retains local API, pod, service and tailnet management access. Limit management reachability using tailnet ACLs.
 
@@ -31,8 +31,7 @@ With firewalling enabled the node needs its configured Tailscale identity at fir
 | Tailscale fabric | UDP 41641 | IPv4 and IPv6 internet for direct WireGuard sessions |
 | KubeSpan fabric | UDP 51820 | Configured node mesh |
 
-Addressable as `xd-ventures/cluster/talos//modules/talos-core` (git fallback:
-`git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=vX.Y.Z`).
+Use `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.1` for the signed release. [Release and support status](../../README.md#use-a-release)
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
