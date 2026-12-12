@@ -122,11 +122,13 @@ No modules.
 | Name | Description |
 |------|-------------|
 | <a name="output_bootstrap_id"></a> [bootstrap\_id](#output\_bootstrap\_id) | Seed bootstrap resource ID. |
+| <a name="output_client_configuration"></a> [client\_configuration](#output\_client\_configuration) | Talos client credentials for adapters that install through the Talos API before bootstrap. |
 | <a name="output_devices"></a> [devices](#output\_devices) | Registered tailnet device IDs and addresses by node with lookups enabled. |
 | <a name="output_identity_ready"></a> [identity\_ready](#output\_identity\_ready) | Cleanup completion handle by node for adapter config injection. |
 | <a name="output_image_urls"></a> [image\_urls](#output\_image\_urls) | Class-keyed Image Factory disk URL for adapters. |
 | <a name="output_kubeconfig"></a> [kubeconfig](#output\_kubeconfig) | Administrative Kubernetes configuration. |
 | <a name="output_machine_configurations"></a> [machine\_configurations](#output\_machine\_configurations) | Rendered machine configurations by node, ready for adapter config injection. |
+| <a name="output_network_boot_assets"></a> [network\_boot\_assets](#output\_network\_boot\_assets) | Image Factory iPXE URL and matching on-disk installer image by node class. |
 | <a name="output_schematic_ids"></a> [schematic\_ids](#output\_schematic\_ids) | Image Factory schematic IDs by class. |
 | <a name="output_talos_health_checked"></a> [talos\_health\_checked](#output\_talos\_health\_checked) | True when the requested provider health check completed. |
 | <a name="output_talosconfig"></a> [talosconfig](#output\_talosconfig) | Talos CLI client configuration with control-plane endpoint fan-out. |

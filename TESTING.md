@@ -13,6 +13,8 @@ CI also initializes and validates every directory under `examples/`. Add an asse
 
 ## End-to-end matrix
 
+The [Vultr example](examples/single-node-vultr/) documents a separate single-node exercise, its management firewall and teardown. The contract test checks how the VM boots, how the Talos API receives its configuration and which IPv4 address can reach the management ports. [Adapter tests](tests/vultr_adapter.tftest.hcl) · [Example tests](tests/vultr_example.tftest.hcl)
+
 The protected workflow exercises two checked-in examples, [one control plane](examples/single-node-publiccloud) and [three control planes](examples/ha-3cp-publiccloud). A maintainer can request an install on a same-repository PR with the `run-e2e` label. The workflow rechecks the approved revision and label before checkout. Manual dispatch selects an install, upgrade or sweep. When enabled, the nightly schedule selects an upgrade and the hourly schedule sweeps expired resources. Paid exercises require both `E2E_ENABLED` and `E2E_CLEANUP_ENABLED`. Cleanup can run independently. [Workflow and authorization checks](.github/workflows/e2e.yml)
 
 Each protected exercise runs the single-node example first, then the HA example, in one job with a two-hour limit. A failure in the first example stops the loop. Record the result and teardown for each example actually reached. Adding an unlisted example exercises the credential-free path only.

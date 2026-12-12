@@ -12,6 +12,17 @@ output "image_urls" {
   value       = module.core.image_urls
 }
 
+output "network_boot_assets" {
+  description = "Image Factory iPXE URL and matching on-disk installer image by node class."
+  value       = module.core.network_boot_assets
+}
+
+output "client_configuration" {
+  description = "Talos client credentials for adapters that install through the Talos API before bootstrap."
+  value       = module.core.client_configuration
+  sensitive   = true
+}
+
 output "identity_ready" {
   description = "Cleanup completion handle by node for adapter config injection."
   value       = module.core.identity_ready

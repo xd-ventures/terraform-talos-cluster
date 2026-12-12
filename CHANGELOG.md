@@ -9,6 +9,8 @@ per release (never by direct push).
 
 ## [Unreleased]
 
+- Add a Vultr Cloud Compute adapter and single-node example with iPXE boot, a reserved IPv4 and source-restricted Talos installation. The core exposes the class-specific network boot assets and sensitive Talos client configuration for API-based installation. [#86](https://github.com/xd-ventures/terraform-talos-cluster/issues/86)
+
 ### v0.1.1 release candidate
 
 The reviewed runtime changes are confined to the Cilium bootstrap and cleanup Jobs and their default image. The Cilium chart version and datapath settings remain separate from this image pin. [Runtime source comparison](https://github.com/xd-ventures/terraform-talos-cluster/compare/v0.1.0...ee75a178cb5cc89aed2e19e9e48a9fb62a9b0f49)

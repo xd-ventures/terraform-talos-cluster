@@ -12,6 +12,20 @@ output "image_urls" {
   value       = { for k, c in data.talos_image_factory_urls.class : k => c.urls.disk_image }
 }
 
+output "network_boot_assets" {
+  description = "Image Factory iPXE URL and matching on-disk installer image by node class."
+  value = { for key, class in data.talos_image_factory_urls.class : key => {
+    pxe_url         = class.urls.pxe
+    installer_image = class.urls.installer
+  } }
+}
+
+output "client_configuration" {
+  description = "Talos client credentials for adapters that install through the Talos API before bootstrap."
+  value       = talos_machine_secrets.this.client_configuration
+  sensitive   = true
+}
+
 output "identity_ready" {
   description = "Cleanup completion handle by node for adapter config injection."
   value       = { for k, n in var.nodes : k => n.tailscale_hostname == "" ? "" : terraform_data.cleanup[k].id }
