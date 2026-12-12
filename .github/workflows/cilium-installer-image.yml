@@ -12,10 +12,12 @@ on:
       - .github/workflows/cilium-installer-image.yml
   push:
     branches: [main]
-    # A consumer/default digest update must not rebuild the tag it just pinned.
+    # Publish when image inputs change. Workflow changes are tested on PRs;
+    # maintainers can also publish the reviewed main revision by dispatch.
     paths:
       - images/cilium-installer/**
-      - .github/workflows/cilium-installer-image.yml
+      - '!images/cilium-installer/**/*.md'
+      - '!images/cilium-installer/test-jobs.sh'
 
 permissions:
   contents: read

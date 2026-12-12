@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-# Module CI (ADR-0016 decision 7, #321): pre-commit (fmt, validate, tflint
-# preset=all, terraform-docs drift, gitleaks, shellcheck, SPDX headers) plus
-# plan-only `tofu test`. NO cloud credentials at this phase — paid e2e arrives
-# with its own gated workflow (#330/#331) and a reviewer-protected environment.
+# These merge checks run on every pull request, including documentation changes.
 name: CI
 
 on:
@@ -13,7 +10,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -27,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -65,12 +65,17 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Run pre-commit
-        uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         env:
           # Local-workflow guard only: CI legitimately checks out main.
           SKIP: no-commit-to-branch
-        with:
-          extra_args: --all-files --show-diff-on-failure
+        run: |
+          set -euo pipefail
+          version=4.7.0
+          archive="$RUNNER_TEMP/pre-commit.pyz"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 60 \
+            --output "$archive" "https://github.com/pre-commit/pre-commit/releases/download/v${version}/pre-commit-${version}.pyz?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "393488513aed286d7a5a978a1fe79b2f5a8802927242a2d241ff10c1a8e8c885  $archive" | sha256sum --check
+          python "$archive" run --all-files --show-diff-on-failure
 
   tofu-test:
     name: Plan-only tofu test
@@ -79,6 +84,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
@@ -109,3 +116,15 @@ jobs:
             tofu -chdir="$dir" init -backend=false -input=false
             tofu -chdir="$dir" validate
           done
+
+  trivy:
+    name: Trivy IaC Scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-trivy
+      - name: Check for critical infrastructure misconfigurations
+        run: trivy config --severity CRITICAL --exit-code 1 .

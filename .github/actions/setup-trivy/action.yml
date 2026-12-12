@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: Set up Trivy
+description: Install the verified Linux amd64 release used by CI and the SBOM workflow.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        version=0.77.0
+        directory="$RUNNER_TEMP/trivy-bin"
+        archive="$RUNNER_TEMP/trivy.tar.gz"
+        mkdir -p "$directory"
+        curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 90 \
+          --output "$archive" "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_Linux-64bit.tar.gz?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $archive" | sha256sum --check
+        tar -xzf "$archive" -C "$directory" trivy
+        echo "$directory" >> "$GITHUB_PATH"

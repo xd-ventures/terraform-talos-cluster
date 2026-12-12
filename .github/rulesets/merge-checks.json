@@ -1,0 +1,21 @@
+{
+  "name": "Module merge checks",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "bypass_actors": [],
+  "rules": [
+    {"type": "required_signatures"},
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {"context": "Pre-commit Checks", "integration_id": 15368},
+          {"context": "Plan-only tofu test", "integration_id": 15368},
+          {"context": "Trivy IaC Scan", "integration_id": 15368}
+        ]
+      }
+    }
+  ]
+}
