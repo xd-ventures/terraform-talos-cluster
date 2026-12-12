@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from cluster_health import check_cluster
+from time_budget import DESTROY_SECONDS, work_deadline, work_timeout
 
 EXAMPLES = {"single-node-publiccloud": 1, "ha-3cp-publiccloud": 3}
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,12 +29,20 @@ def run_example(args):
         raise ValueError("invalid fixture region")
     backend = Path(os.environ["E2E_BACKEND_CONFIG"]).resolve(strict=True)
     env = dict(os.environ, TF_VAR_fixture_name=fixture, TF_IN_AUTOMATION="true", TF_INPUT="0")
+    deadline = work_deadline(int(env.get("E2E_JOB_STARTED_AT", time.time())))
+    env["E2E_WORK_DEADLINE"] = str(deadline)
     if args.upgrade_to and not args.from_version:
         raise ValueError("an upgrade needs an initial version")
     if args.from_version:
         env["TF_VAR_talos_version"] = args.from_version
 
-    def execute(label, argv, *, capture=False, public_progress=False, timeout=600):
+    def execute(label, argv, *, capture=False, public_progress=False, timeout=600, teardown=False):
+        if not teardown:
+            timeout = work_timeout(deadline, timeout)
+            if public_progress:
+                # The nested driver stops its own commands at the same deadline.
+                # Let it exit before the outer timeout can interrupt that cleanup.
+                timeout += 30
         print(f"Starting {label}", flush=True)
         started = time.monotonic()
         stdout = subprocess.PIPE if capture else subprocess.DEVNULL
@@ -64,11 +73,12 @@ def run_example(args):
                 execute("staged upgrade matrix", [sys.executable, str(ROOT / "scripts/e2e_upgrade.py"),
                         "--fixture", str(example), "--expected-control-planes", str(expected),
                         "--from-version", args.from_version, "--to-version", args.upgrade_to],
-                        public_progress=True, timeout=3600)
+                        public_progress=True, timeout=None)
             else:
                 check_cluster(execute, expected)
         finally:
-            execute("fixture destroy", ["tofu", "destroy", "-auto-approve", "-lock-timeout=3m"], timeout=1500)
+            execute("fixture destroy", ["tofu", "destroy", "-auto-approve", "-lock-timeout=3m"],
+                    timeout=DESTROY_SECONDS, teardown=True)
 
 
 def interrupt(signum, frame):

@@ -9,7 +9,10 @@ talosctl installed. Provide the e2e S3 backend settings file in
 raw subprocess logs and kubeconfigs out of artifacts. The runner selects
 a fresh state key and enforces native locking.
 
-Run **one fixture at a time**, under a two-hour job timeout.
+Run **one fixture at a time**, under a two-hour job timeout. The paid job
+records its start before setup. Both examples and all upgrade phases use
+that clock, reserving 25 minutes for destruction and two minutes for runner
+overhead. A standalone runner invocation starts its own clock.
 
 ```sh
 python3 scripts/e2e/run.py single-node-publiccloud

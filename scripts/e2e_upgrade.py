@@ -16,6 +16,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "e2e"))
 from cluster_health import check_cluster
+from time_budget import work_timeout
 
 
 class CheckFailed(Exception):
@@ -33,6 +34,8 @@ class FixtureState:
 
 def command(args, cwd, *, label=None, timeout=3600):
     # Both plans and command diagnostics can carry inventory and credentials.
+    if deadline := os.environ.get("E2E_WORK_DEADLINE"):
+        timeout = work_timeout(int(deadline), timeout)
     result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         operation = label or " ".join(args[:2])
