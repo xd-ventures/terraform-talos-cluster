@@ -13,7 +13,9 @@ CI also initializes and validates every directory under `examples/`. Add an asse
 
 ## End-to-end matrix
 
-The paid fixture workflow is a separate, maintainer-triggered check. Its entry points are `examples/single-node-publiccloud` and `examples/ha-3cp-publiccloud` as those examples land. Each accepted entry has one declared node topology and upgrade mode per matrix row. Changing an input on a Tier 1 configuration creates a new interaction to evaluate for promotion. Adding an unlisted example exercises the credential-free path only.
+The protected workflow exercises two checked-in examples, [one control plane](examples/single-node-publiccloud) and [three control planes](examples/ha-3cp-publiccloud). A maintainer can request an install on a same-repository PR with the `run-e2e` label. The workflow rechecks the approved revision and label before checkout. Manual dispatch selects an install, upgrade or sweep. When enabled, the nightly schedule selects an upgrade and the hourly schedule sweeps expired resources. Paid exercises require both `E2E_ENABLED` and `E2E_CLEANUP_ENABLED`. Cleanup can run independently. [Workflow and authorization checks](.github/workflows/e2e.yml)
+
+Each protected exercise runs the single-node example first, then the HA example, in one job with a two-hour limit. A failure in the first example stops the loop. Record the result and teardown for each example actually reached. Adding an unlisted example exercises the credential-free path only.
 
 Verify each live run from initial apply through steady state (Ready nodes, expected etcd membership and workload networking), staged upgrade if selected, post-upgrade health, and deletion of the tagged resources. Publish redacted results and elapsed times. Include failed assertions and teardown outcomes. Use the independent e2e project, identity, state and tailnet with the protected environment. Keep monthly dedicated hardware, optional fabrics and arbitrary combinations in the Tier 2 path. [Fixture credential boundaries](SECURITY.md) · [Support policy](SUPPORT.md)
 
@@ -33,8 +35,8 @@ python3 scripts/e2e_upgrade.py --fixture examples/single-node-publiccloud \
 The runner supplies the fixture's kubeconfig and talosconfig as absolute paths
 in KUBECONFIG and TALOSCONFIG, the pinned v1.13.5 talosctl client, its e2e
 tailnet connection, initialized state, and TF_VAR inputs for the fixture.
-Run the same hook against `examples/ha-3cp-publiccloud` in the next serialized
-job. Teardown remains the caller's responsibility, including after failure.
+The same hook runs against `examples/ha-3cp-publiccloud` when the job reaches
+the second example. The fixture runner owns teardown for each, including after failure.
 
 The hook freezes the captured genesis image for Nova and applies three saved
 plans. Enabling upgrade mode at N−1 should keep boot IDs unchanged. Changing
@@ -57,4 +59,6 @@ exercises the plan and identity assertions independently of cloud credentials.
 
 ## Hosted rolling-upgrade control
 
-The Talos rolling upgrade integration job uses six QEMU guests on a disposable GitHub runner. Three control planes and three workers exercise the module runner's bounded worker pool and sequential control-plane upgrades. The verifier observes the actual talosctl processes and issues changing ConfigMap writes directly through the three API servers during the rollout. Its summary records worker overlap and the longest gap between confirmed writes. It also checks boot IDs, node and cluster identity, a matching-version no-op, v1.13.4 to v1.13.5, and a single worker's schematic-only change. The protected nightly matrix above covers the OpenTofu, Glance, Nova and tailnet integration.
+The Talos rolling upgrade integration job uses six QEMU guests on a disposable GitHub runner. Three control planes and three workers exercise the module runner's bounded worker pool and sequential control-plane upgrades. The verifier observes the actual talosctl processes and issues changing ConfigMap writes directly through the three API servers during the rollout. It also checks boot IDs, node and cluster identity, a matching-version no-op, v1.13.4 to v1.13.5, and a single worker's schematic-only change.
+
+At commit `0878749`, two worker upgrades overlapped and the three control planes upgraded in sequence. The verifier confirmed 287 write rounds with a longest gap of 4.108 seconds. This run used the worker-drain endpoint correction on `main`. The signed `v0.1.1` tag still contains the earlier driver. The protected OVH examples exercise OpenTofu, Glance, Nova and the tailnet. Their [install](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/331) and [upgrade](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/334) acceptance tickets track provider evidence. [Six-node results](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/48920371121/job/150457800136) · [Endpoint correction](https://github.com/xd-ventures/terraform-talos-cluster/pull/44) · [Driver at v0.1.1](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.1/modules/talos-core/scripts/rolling_upgrade.py)
