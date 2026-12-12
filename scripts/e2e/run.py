@@ -45,6 +45,8 @@ def run_example(args):
         print(f"Passed {label} ({time.monotonic() - started:.0f}s)", flush=True)
         return result.stdout
 
+    execute("fixture budget and device capacity", [sys.executable, str(ROOT / "scripts/e2e/sweep.py"),
+            "--new-devices", str(EXAMPLES[args.example])])
     with tempfile.TemporaryDirectory() as tmp:
         env.update(TF_DATA_DIR=f"{tmp}/tofu", TALOSCONFIG=f"{tmp}/talosconfig", KUBECONFIG=f"{tmp}/kubeconfig")
         execute("isolated backend init", ["tofu", "init", "-reconfigure", f"-backend-config={backend}",
