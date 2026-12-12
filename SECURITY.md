@@ -68,8 +68,13 @@ TAILSCALE_OAUTH_CLIENT_SECRET.
    Review the exact ref before approving a run.
 5. Before enabling paid runs, validate a dry-run workflow dispatched from
    main. Confirm that it waits for deployment review, then passes after
-   approval. Fork pull requests must skip the job. Verify the secret names
-   without printing values, posting plan comments or uploading raw artifacts.
+   approval. A main dispatch checks both environments independently. The
+   fixture job uses the cloud user and the cleanup job uses its project-bound
+   application credential. Each reports all missing settings by name and
+   checks the budget before querying OpenStack inventory, the fixture bucket,
+   tailnet inventory and current billing. The preflight uses inventory-only
+   mode. The runner join credentials and tailnet DNS label are checked for
+   presence. Fork pull requests skip both jobs.
 
 See the [substrate issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/329).
 
