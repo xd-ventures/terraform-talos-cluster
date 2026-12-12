@@ -45,19 +45,22 @@ class SweepTests(unittest.TestCase):
     def test_device_sweep_skips_live_new_and_unrelated(self):
         api = Mock()
         base = dict(hostname=OLD + "-cp1", tags=["tag:e2e-cp"], lastSeen="2023-01-01T00:00:00Z")
-        api.list_devices.return_value = [
+        before = [
             dict(base, id="old"), dict(base, id="new", hostname=RECENT + "-cp2"),
             dict(base, id="live", connectedToControl=True), dict(base, id="other", tags=["tag:prod"]),
+            dict(base, id="untagged", tags=None),
         ]
+        api.list_devices.side_effect = [before, before[1:]]
         api._parse_last_seen.return_value = datetime.fromtimestamp(0, tz=timezone.utc)
-        self.assertEqual(sweep.sweep_devices(api, CUTOFF, True), 3)
+        self.assertEqual(sweep.sweep_devices(api, CUTOFF, True), 2)
+        self.assertEqual(api.list_devices.call_count, 2)
         api.delete_device.assert_called_once_with(api.get_oauth_token.return_value, "old")
 
 
 class BudgetGateTests(unittest.TestCase):
     def setUp(self):
         project = "fixture-test"
-        self.args = SimpleNamespace(ttl_hours=6, max_devices=6, apply=False)
+        self.args = SimpleNamespace(ttl_hours=6, max_devices=6, new_devices=0, apply=False)
         env = {"OS_REGION_NAME": "GRA11", "OS_PROJECT_ID": project, "AWS_REGION": "test",
                "AWS_ENDPOINT_URL_S3": "https://s3.invalid", "E2E_STATE_BUCKET": "fixtures",
                "TAILSCALE_OAUTH_CLIENT_ID": "test", "TAILSCALE_OAUTH_CLIENT_SECRET": "test",
@@ -86,6 +89,28 @@ class BudgetGateTests(unittest.TestCase):
         with self.assertRaises(sweep.SweepFailure) as failure:
             sweep.main(self.args)
         self.assertEqual(str(failure.exception), message)
+
+    def test_device_limit_includes_the_planned_fixture(self):
+        self.tailnet.list_devices.return_value = [{"tags": ["tag:e2e-cp"]}] * 4
+        self.args.new_devices = 1
+        sweep.main(self.args)
+        self.args.new_devices = 3
+        self.blocked("fixture device-count limit exceeded")
+        self.tailnet.list_devices.return_value = [{"tags": ["tag:e2e-worker"]}] * 3
+        sweep.main(self.args)
+        self.args.new_devices = -1
+        self.blocked("invalid planned fixture device count")
+        self.tailnet.delete_device.assert_not_called()
+
+    def test_alarm_uses_observed_inventory_after_deletions(self):
+        self.args.apply = True
+        stale = {"hostname": OLD + "-cp1", "tags": ["tag:e2e-cp"], "lastSeen": "old", "id": "stale"}
+        live = {"tags": ["tag:e2e-worker"], "connectedToControl": True}
+        self.tailnet._parse_last_seen.return_value = datetime.fromtimestamp(0, tz=timezone.utc)
+        self.tailnet.list_devices.side_effect = [[stale] + [live] * 6, [live] * 6,
+                                                [stale] + [live] * 6, [live] * 7]
+        sweep.main(self.args)
+        self.blocked("fixture device-count limit exceeded")
 
     def test_invalid_budget_refuses_creation(self):
         for raw in (None, "", " ", "sensitive-invalid-input", "1__00", "0", "-0", "-1", "NaN", "sNaN", "Infinity", "-Infinity"):
