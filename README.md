@@ -1,70 +1,51 @@
-# terraform-talos-cluster
+# Talos Kubernetes cluster module for OpenTofu
 
-> Provider-agnostic Talos Linux Kubernetes clusters — an OpenTofu module with
-> pluggable node adapters (OVH dedicated servers, OVH Public Cloud).
+[![CI](https://github.com/xd-ventures/terraform-talos-cluster/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xd-ventures/terraform-talos-cluster/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/xd-ventures/terraform-talos-cluster/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/xd-ventures/terraform-talos-cluster/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/xd-ventures/terraform-talos-cluster/badge)](https://scorecard.dev/viewer/?uri=github.com/xd-ventures/terraform-talos-cluster)
 
-The persistent consumer runs the signed `v0.1.1` release. Use the following Git source for the root module. The tagged README gives the input and output tables for that exact release. [Release notes](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.1) · [Tagged module reference](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.1/README.md#inputs)
+Build a Talos Linux Kubernetes cluster with Cilium networking and Tailscale management access. The core renders machine configurations, bootstraps the control plane and manages node upgrades. Choose an OVH dedicated-server adapter for BYOI or an OVH Public Cloud adapter for OpenStack. Your calling configuration owns provider credentials, node placement and OpenTofu state.
 
-```hcl
-source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git?ref=v0.1.1"
+## Try it locally
+
+The contract tests render configurations and run mocked plans. You can try the signed release with OpenTofu 1.10 or later and Git.
+
+```sh
+git clone --branch v0.1.1 https://github.com/xd-ventures/terraform-talos-cluster.git
+cd terraform-talos-cluster
+tofu init -backend=false -input=false
+tofu validate
+tofu test
 ```
 
-The planned OpenTofu Registry address is `xd-ventures/cluster/talos`. Publication awaits the v1.0 release gates. Terraform support for the Git source is best-effort. [Registry release criteria](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/338)
+## Use a release
 
-> **Provenance**: extracted from
-> [xd-ventures/tf-xd-venture-talos01](https://github.com/xd-ventures/tf-xd-venture-talos01)
-> (ADR-0016), where it runs a production single-node cluster on an OVH
-> dedicated server. Prior-art modules
-> ([hcloud-talos](https://github.com/hcloud-talos/terraform-hcloud-talos),
-> [hcloud-k8s](https://github.com/hcloud-k8s/terraform-hcloud-kubernetes),
-> [sergelogvinov/terraform-talos](https://github.com/sergelogvinov/terraform-talos))
-> were surveyed for design, not copied.
+Pin the root or submodules you use to the same signed Git tag. Review the plan when you change that tag. The tagged README lists the inputs and outputs for that version. [Release notes](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.1) · [v0.1.1 reference](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.1/README.md#inputs)
 
-## Status
-
-The root exposes the provider-independent cluster interface. Choose an adapter for each infrastructure provider. Version 0.x covers contract development and the consumer cutover. The v1.0 release and registry publication require verified end-to-end runs of the Tier 1 examples.
-
-## Layout
-
-```
-.                        # provider-independent root module
-├── modules/
-│   ├── talos-core/            # provider-agnostic: secrets, machine configs, bootstrap,
-│   │                          # Cilium, Tailscale identity, role-aware firewall
-│   ├── node-ovh-baremetal/    # OVH dedicated server adapter (BYOI machinery)
-│   └── node-ovh-publiccloud/  # OVH Public Cloud adapter (OpenStack)
-├── examples/
-│   ├── single-node-baremetal/ # the production-shaped configuration
-│   ├── single-node-publiccloud/ # single control plane on an hourly VM
-│   └── ha-3cp-publiccloud/    # 3 control planes on hourly-billable VMs
-└── tests/                     # plan-only / mocked tofu test
-```
-
-Node adapters supply the core with a node's IP, provisioning handle and replacement trigger. The persistent consumer pins its two submodules to the same signed tag. Update the two references together and review their plan in the consumer repository. [Deployed wrapper](https://github.com/xd-ventures/tf-xd-venture-talos01/blob/4abd6f7/modules/talos-cluster/main.tf) · [Consumer release update](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527)
-
-| Module block | `source` |
+| Module | OpenTofu `source` |
 | --- | --- |
+| Root | `git::https://github.com/xd-ventures/terraform-talos-cluster.git?ref=v0.1.1` |
 | Talos core | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.1` |
-| OVH bare-metal adapter | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.1` |
+| OVH dedicated server | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.1` |
+| OVH Public Cloud | `git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-publiccloud?ref=v0.1.1` |
 
-## Support tiers (summary)
+The root takes stable node keys, an API endpoint and a seed control-plane key. An adapter receives the core's image URL and machine configuration, then returns the node address, provisioning handle and replacement trigger. The examples show the complete wiring.
 
-- **Tier 1 targets** are the single-node and three-control-plane OVH Public Cloud examples. A configuration earns end-to-end coverage when its protected, cost-bounded fixture run passes. [Fixture workflows and gates](TESTING.md)
-- **Tier 2** includes the single-node bare-metal example and flag-gated alternatives. The dedicated-server adapter receives validation, mocked contract tests and periodic manual hardware checks. [Support policy](SUPPORT.md)
+| Example | What it exercises |
+| --- | --- |
+| [Single-node bare metal](examples/single-node-baremetal/) | Adopt an existing dedicated server and render its BYOI configuration. |
+| [Single-node Public Cloud](examples/single-node-publiccloud/) | Boot a control plane from a private Glance image. |
+| [Three-control-plane Public Cloud](examples/ha-3cp-publiccloud/) | Bootstrap an etcd quorum on three OpenStack instances. |
 
-Contributors can propose another Tier 1 configuration with a working example, assertions and cost-bounded teardown. [Contribution guide](CONTRIBUTING.md)
+## Support and security
 
-## Cross-provider deployment costs
+The two Public Cloud examples are Tier 1 targets. Their protected install, upgrade and teardown runs are release gates. Dedicated hardware and optional networking combinations receive contract tests and periodic manual validation. Terraform compatibility is best-effort. The planned OpenTofu Registry address is `xd-ventures/cluster/talos`. Registry publication follows the v1.0 release gates. [Support matrix](SUPPORT.md) · [Test evidence](TESTING.md) · [Registry release criteria](https://github.com/xd-ventures/terraform-talos-cluster/issues/84)
 
-Estimate the monthly outbound bytes per source billing pool before choosing replica placement. Include storage rebuilds, etcd replication, registry pulls and observability exports. Compare node savings with projected overage and alert when usage reaches 80% of the included allowance or when the seven-day rate projects exhaustion before reset. For uncapped plans, compare projected spend with the compute saving. The consumer maintains the provider references, measurement protocol and worked example. [Cross-provider cost model](https://github.com/xd-ventures/tf-xd-venture-talos01/blob/main/docs/guides/CROSS_PROVIDER_NETWORK.md)
+For a multi-site deployment, choose the node fabric explicitly and measure the links and outbound traffic before selecting control-plane placement. [Core networking inputs](modules/talos-core/README.md) · [Cross-provider placement](docs/network-placement.md)
 
-## Usage
+Report bugs with a sanitized configuration and the module tag. Report suspected vulnerabilities through the private advisory form. [Issue templates](https://github.com/xd-ventures/terraform-talos-cluster/issues/new/choose) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-The root composes `talos-core` with adapter inputs from your configuration. Pass stable node keys, a stable API endpoint and a seed control-plane key. Feed each adapter the rendered configuration and image URL, then return its completion handle and address to the root. Keep provider configuration and state in the caller.
-
-The dedicated-server example shows the complete graph, including import of the existing server. A Public Cloud fixture uses the same core interface with the OpenStack adapter. [Dedicated-server example](examples/single-node-baremetal/) · [Public Cloud example](examples/ha-3cp-publiccloud/)
-
-Choose a fabric explicitly. Tailscale enables TUN mode and Cilium's MTU and host-routing settings. KubeSpan and provider-private networking are opt-in alternatives. Reserve nonoverlapping CIDRs for independent clusters. The proposed persistent fabric awaits deployment-shaped benchmark results. [Core networking inputs and firewall matrix](modules/talos-core/README.md)
+The module grew out of an OVH bare-metal deployment. Earlier work consulted during its design includes [hcloud-talos](https://github.com/hcloud-talos/terraform-hcloud-talos), [hcloud-k8s](https://github.com/hcloud-k8s/terraform-hcloud-kubernetes) and [terraform-talos](https://github.com/sergelogvinov/terraform-talos).
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

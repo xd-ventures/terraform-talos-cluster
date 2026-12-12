@@ -4,8 +4,8 @@ Run each example from an approved runner in the dedicated e2e tailnet.
 The fixtures use Tailscale TUN mode and its MagicDNS name for the seed
 control plane. A three-node fixture exercises etcd quorum. The seed endpoint
 serves this short-lived fixture and may be unavailable while the seed
-reboots. Persistent HA requires the independently resolved endpoint in
-ADR-0017. Talos and Kubernetes APIs stay behind the tailnet.
+reboots. Persistent HA requires a stable API endpoint that can resolve independently
+of a single seed node. Talos and Kubernetes APIs stay behind the tailnet.
 
 1. Supply project-scoped OpenStack and e2e Tailscale OAuth environment
    credentials. Provide the cluster's MagicDNS label through the sensitive
@@ -81,4 +81,4 @@ its access tests using the dedicated e2e tailnet's policy editor before
 applying it there. Restrict key creation to tag:e2e-cp/tag:e2e-worker for
 nodes and tag:e2e-ci for the runner. Node keys are single-use, preauthorized
 and ephemeral. Tailscale expires disconnected ephemeral devices. The
-scheduled sweeper in #331 is the backstop for stranded runs.
+[scheduled sweeper](../../scripts/e2e/README.md) is the backstop for stranded runs.

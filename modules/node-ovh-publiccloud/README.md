@@ -41,15 +41,15 @@ that supports tenant networks. The private subnet has DHCP and no default
 gateway. Common and control-plane security groups restrict each mesh port
 by peer role. Pin etcd and kubelet to the intended subnet in talos-core.
 
-The [boot spike](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/314)
-validated metadata and image format in GRA11. Three-node acceptance is tracked
-in [the adapter issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/330).
+The initial boot trial validated metadata and image format in GRA11. The
+[three-node example](../../examples/ha-3cp-publiccloud/) exercises the full
+adapter. Its live health and teardown checks are [release criteria](https://github.com/xd-ventures/terraform-talos-cluster/issues/84).
 
 ## Scheduler topology
 
 Pass one provider-qualified site per regional adapter, such as `zone = "ovh-gra"`. Wire `topology_labels[key]` into the corresponding core node's `topology_labels`. Each node receives `topology.kubernetes.io/zone` via its machine config. For multiple providers in the same city, use separate provider-qualified values. Leaving the site unset emits an empty label map.
 
-A stateless replicated workload can set `topologySpreadConstraints` with that topology key, `maxSkew: 1` and `whenUnsatisfiable: ScheduleAnyway` while a second site is unavailable. Use `DoNotSchedule` only if loss of replica capacity is preferable to co-location. Topology-aware Service routing can prefer a nearby ready endpoint. Keep a node-local PV's workload on its owning node. ADR-0018 restricts synchronous replicated storage to workers sharing a low-latency, same-provider network.
+A stateless replicated workload can set `topologySpreadConstraints` with that topology key, `maxSkew: 1` and `whenUnsatisfiable: ScheduleAnyway` while a second site is unavailable. Use `DoNotSchedule` only if loss of replica capacity is preferable to co-location. Topology-aware Service routing can prefer a nearby ready endpoint. Keep a node-local PV's workload on its owning node. For synchronous storage replication, place workers on a measured, low-latency network within one provider. [Placement guidance](../../docs/network-placement.md)
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

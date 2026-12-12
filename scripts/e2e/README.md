@@ -80,8 +80,8 @@ state versions through the bucket's lifecycle policy.
 
 Cost per run equals the regional VM rate times charged instance-hours
 for the selected fixture, plus Glance storage for its image and S3 traffic.
-Record elapsed time and the OVH usage delta across a real run in issue
-#331, including its billing period. The project is isolated so other
+Record elapsed time, the billing period and the OVH usage delta across a real run
+in the [release record](https://github.com/xd-ventures/terraform-talos-cluster/issues/84). The project is isolated so other
 fixtures can stay idle during that measurement.
 
 The three-member run also samples etcd on each control plane for 60 seconds

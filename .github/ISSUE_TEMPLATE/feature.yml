@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a change to the cluster module, an adapter or its examples.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to run?
+      description: Describe the workload or operator task and where the current module falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Identify the affected interface, adapter or example. Mention any impact on existing deployments.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How could we verify it?
+      description: Suggest a contract test, example or observable outcome.
