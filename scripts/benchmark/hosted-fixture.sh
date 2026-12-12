@@ -60,21 +60,7 @@ PATCH
       result=0
       python3 scripts/benchmark/run.py --context "$context" --fabric private-network --profile "$profile" \
         "${interface_args[@]}" > "$candidate" || result=$?
-      if jq -e 'has("workload_error")' "$candidate" >/dev/null; then
-        jq -r '.workload_error' "$candidate" >&2
-        exit 1
-      fi
-      # A slow shared runner can legitimately fail an ADR threshold. Require both the full
-      # measurement and agreement between the one-command verdict and its exit code.
-      jq -e --argjson result "$result" --arg profile "$profile" '
-        .profile == $profile and .fabric == "private-network" and .window_seconds >= 295 and .write_requests_per_second > 0
-        and (.fio_fdatasync_p99_ms | length == 3 and all(.[]; . > 0))
-        and (.members | length == 3 and all(.[]; (.passed | type) == "boolean"
-          and .etcd_disk_wal_fsync_duration_seconds_worst_p99_ms > 0
-          and .etcd_disk_backend_commit_duration_seconds_worst_p99_ms > 0
-          and .etcd_network_peer_round_trip_time_seconds_worst_p99_ms > 0))
-        and (.leader_stable | type) == "boolean" and (.etcdctl_check_perf | type) == "boolean"
-        and ((.passed == true and $result == 0) or (.passed == false and $result == 1))' "$candidate"
+      jq -e 'type == "object" and (.passed | type) == "boolean"' "$candidate" >/dev/null
       mv "$candidate" "$report"
       {
         echo "### Shared-bridge Talos benchmark ($profile)"
@@ -82,6 +68,22 @@ PATCH
         cat "$report"
         echo '~~~'
       } >> "$GITHUB_STEP_SUMMARY"
+      if jq -e 'has("workload_error")' "$report" >/dev/null; then
+        jq -r '.workload_error' "$report" >&2
+        exit 1
+      fi
+      # A slow shared runner can legitimately fail an ADR threshold. Require both the full
+      # measurement and agreement between the one-command verdict and its exit code.
+      jq -e --argjson result "$result" --arg profile "$profile" '
+        .profile == $profile and .fabric == "private-network" and .metrics_window.complete == true
+        and (has("error") or has("errors") | not) and .window_seconds >= 295 and .write_requests_per_second > 0
+        and (.fio_fdatasync_p99_ms | length == 3 and all(.[]; . > 0))
+        and (.members | length == 3 and all(.[]; (.passed | type) == "boolean"
+          and .etcd_disk_wal_fsync_duration_seconds_worst_p99_ms > 0
+          and .etcd_disk_backend_commit_duration_seconds_worst_p99_ms > 0
+          and .etcd_network_peer_round_trip_time_seconds_worst_p99_ms > 0))
+        and (.leader_stable | type) == "boolean" and (.etcdctl_check_perf | type) == "boolean"
+        and ((.passed == true and $result == 0) or (.passed == false and $result == 1))' "$report"
     done
     ;;
   destroy)

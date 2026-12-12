@@ -45,7 +45,12 @@ class PathTests(unittest.TestCase):
         fixture = Fixture()
         with observe_paths(fixture, fixture.members, fixture.initial) as result:
             self.assertEqual(len(fixture.probes), 6)
-        self.assertEqual(result, {"directions": 6, "sample_rounds": 2})
+        self.assertEqual(result["directions"], 6)
+        self.assertEqual(result["sample_rounds"], 2)
+        self.assertEqual(result["attempted"], 12)
+        self.assertEqual(result["successful"], 12)
+        self.assertEqual(result["failures"], [])
+        self.assertFalse(result["passed"])  # No during-load sample in this short window.
         self.assertEqual(fixture.probes[:6], fixture.probes[6:])
         self.assertEqual(len(set(fixture.probes)), 6)
         self.assertTrue(all(source != target for source, target in fixture.probes))
@@ -54,9 +59,12 @@ class PathTests(unittest.TestCase):
     def test_relay_during_load_fails_even_after_successful_initial_sample(self):
         fixture = Fixture()
         fixture.relay_at = 9
-        with self.assertRaisesRegex(ValueError, "relay"):
-            with observe_paths(fixture, fixture.members, fixture.initial):
-                self.assertTrue(fixture.relayed.wait(2))
+        with observe_paths(fixture, fixture.members, fixture.initial) as result:
+            self.assertTrue(fixture.relayed.wait(2))
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["successful"], result["attempted"] - 1)
+        self.assertEqual(result["failures"], [{"operation": "tailscale_peer_probe", "stage": "during_load",
+                                               "round": 2, "source": 2, "target": 1, "reason": "derp_relay"}])
 
     def test_member_advertising_its_public_interface_fails(self):
         fixture = Fixture()
@@ -64,6 +72,16 @@ class PathTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local Tailscale identity"):
             with observe_paths(fixture, fixture.members, fixture.initial):
                 self.fail("unvalidated fixture")
+
+    @patch("tailscale_paths.SAMPLE_INTERVAL", 0.01)
+    def test_idle_boundary_scrapes_do_not_count_as_during_load_samples(self):
+        fixture = Fixture()
+        fixture.relay_at = 9
+        with observe_paths(fixture, fixture.members, fixture.initial, Event()) as result:
+            self.assertFalse(fixture.relayed.wait(0.05))
+        self.assertEqual(result["sample_rounds"], 2)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["failures"][0]["stage"], "after_load")
 
     def test_empty_unknown_and_relay_results_fail(self):
         address = "100.64.0.1"

@@ -47,7 +47,7 @@ class CheckPerfTests(unittest.TestCase):
     def test_negative_perf_preserves_other_measurements(self, _evaluate, _clock):
         status = [(5, 1, 1), (5, 2, 1), (5, 3, 1)]
         disks = [0.15, 0.18, 0.20]
-        self.fixture.each.side_effect = [status, disks, ["before"] * 3, ["after"] * 3, status]
+        self.fixture.each.side_effect = [status, disks, [("before", None)] * 3, [("after", None)] * 3, status]
         self.fixture.write_load.return_value = 99.99
         self.fixture.check_perf.return_value = False
         result = benchmark(self.fixture, "baseline", None, "private-network")

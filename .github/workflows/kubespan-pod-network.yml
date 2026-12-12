@@ -121,7 +121,9 @@ jobs:
             > kubespan-etcd.json || result=$?
           cat kubespan-etcd.json
           jq -e --argjson code "$result" '.fabric == "kubespan" and .profile == "baseline" and .window_seconds >= 295
-            and .kubespan_paths.directions == 6 and .kubespan_paths.sample_rounds >= 3
+            and .metrics_window.complete == true and .kubespan_paths.passed == true
+            and (has("error") or has("errors") | not) and .kubespan_paths.directions == 6 and .kubespan_paths.sample_rounds >= 3
+            and (.leader_stable | type) == "boolean" and (.etcdctl_check_perf | type) == "boolean"
             and (.members | length == 3) and (.passed == ($code == 0))' kubespan-etcd.json
 
       - name: Destroy guests and verify service cleanup
@@ -135,7 +137,7 @@ jobs:
           scripts/hosted/talos-cluster.sh destroy
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: success()
+        if: always() && hashFiles('kubespan-etcd.json') != ''
         with:
           name: kubespan-six-direction-network
           path: |
