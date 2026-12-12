@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import uuid
@@ -16,7 +17,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "e2e"))
 from cluster_health import check_cluster
-from time_budget import work_timeout
+from time_budget import run_with_timeout, work_timeout
 
 
 class CheckFailed(Exception):
@@ -36,7 +37,7 @@ def command(args, cwd, *, label=None, timeout=3600):
     # Both plans and command diagnostics can carry inventory and credentials.
     if deadline := os.environ.get("E2E_WORK_DEADLINE"):
         timeout = work_timeout(int(deadline), timeout)
-    result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    result = run_with_timeout(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     if result.returncode:
         operation = label or " ".join(args[:2])
         raise CheckFailed(f"{operation} exited {result.returncode}")
@@ -150,8 +151,11 @@ def main():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         main()
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (CheckFailed, OSError, StopIteration, KeyError, ValueError,
             subprocess.TimeoutExpired) as error:
         # A TimeoutExpired string includes the command line.

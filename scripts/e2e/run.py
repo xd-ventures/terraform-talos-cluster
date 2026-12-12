@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from cluster_health import check_cluster
-from time_budget import DESTROY_SECONDS, work_deadline, work_timeout
+from time_budget import DESTROY_SECONDS, DRIVER_GRACE, INTERRUPT_SECONDS, run_with_timeout, work_deadline, work_timeout
 
 EXAMPLES = {"single-node-publiccloud": 1, "ha-3cp-publiccloud": 3}
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,13 +42,14 @@ def run_example(args):
             if public_progress:
                 # The nested driver stops its own commands at the same deadline.
                 # Let it exit before the outer timeout can interrupt that cleanup.
-                timeout += 30
+                timeout += DRIVER_GRACE
         print(f"Starting {label}", flush=True)
         started = time.monotonic()
         stdout = subprocess.PIPE if capture else subprocess.DEVNULL
-        result = subprocess.run(argv, cwd=example, env=env, timeout=timeout,
-                                stdin=subprocess.DEVNULL, stderr=None if redacted_errors else subprocess.DEVNULL,
-                                stdout=None if public_progress else stdout, text=True)
+        result = run_with_timeout(argv, cwd=example, env=env, timeout=timeout,
+                                  stdout=None if public_progress else stdout,
+                                  stderr=None if redacted_errors else subprocess.DEVNULL,
+                                  grace=DRIVER_GRACE if public_progress else INTERRUPT_SECONDS)
         if result.returncode:
             raise RuntimeError(f"{label} exited with status {result.returncode}")
         print(f"Passed {label} ({time.monotonic() - started:.0f}s)", flush=True)
@@ -97,6 +98,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, interrupt)
     try:
         run_example(args)
+    except KeyboardInterrupt:
+        sys.exit(130)
     except Exception as exc:
         # State and provider output contain credentials and identifiers.
         print(f"Fixture failed ({type(exc).__name__}): see the last step above", file=sys.stderr)

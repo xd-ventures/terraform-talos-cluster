@@ -25,7 +25,7 @@ class FixtureAdmission(unittest.TestCase):
                 env = {"E2E_BACKEND_CONFIG": str(backend), "OS_REGION_NAME": "fixture-region"}
                 args = SimpleNamespace(example=example, from_version=None, upgrade_to=None)
                 with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
-                        patch.object(fixture_runner.subprocess, "run", return_value=SimpleNamespace(returncode=1)) as command:
+                        patch.object(fixture_runner, "run_with_timeout", return_value=SimpleNamespace(returncode=1)) as command:
                     with self.assertRaisesRegex(RuntimeError, "fixture budget and device capacity"):
                         fixture_runner.run_example(args)
                     command.assert_called_once()
