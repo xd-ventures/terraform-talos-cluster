@@ -90,10 +90,14 @@ def tailnet_api():
     return module
 
 
+def fixture_devices(api, token):
+    return [device for device in api.list_devices(token)
+            if set(device.get("tags") or []) & {"tag:e2e-cp", "tag:e2e-worker"}]
+
+
 def sweep_devices(api, cutoff, apply):
     token = api.get_oauth_token(os.environ["TAILSCALE_OAUTH_CLIENT_ID"], os.environ["TAILSCALE_OAUTH_CLIENT_SECRET"])
-    devices = api.list_devices(token)
-    tagged = [d for d in devices if set(d.get("tags", [])) & {"tag:e2e-cp", "tag:e2e-worker"}]
+    tagged = fixture_devices(api, token)
     print(f"Total fixture-tagged devices: {len(tagged)}", flush=True)
     stale = []
     now = datetime.now(timezone.utc)
@@ -108,9 +112,11 @@ def sweep_devices(api, cutoff, apply):
             continue
         stale.append(device["id"])
     print(f"Expired offline devices: {len(stale)}", flush=True)
-    if apply:
+    if apply and stale:
         for device_id in stale:
             api.delete_device(token, device_id)
+        tagged = fixture_devices(api, token)
+        print(f"Remaining fixture-tagged devices: {len(tagged)}", flush=True)
     return len(tagged)
 
 
@@ -141,6 +147,8 @@ def main(args):
 
     if args.ttl_hours < 3:
         raise ValueError("TTL must exceed the two-hour runner limit")
+    if args.new_devices < 0:
+        raise SweepFailure("invalid planned fixture device count")
     cutoff = time.time() - args.ttl_hours * 3600
     project = os.environ.get("E2E_PROJECT_ID") or os.environ["OS_PROJECT_ID"]
     region = os.environ["OS_REGION_NAME"]
@@ -171,8 +179,8 @@ def main(args):
     limit = money(os.environ.get("E2E_BUDGET_LIMIT"), budget=True)
     if billed >= limit:
         raise SweepFailure("e2e billing threshold reached")
-    if count > args.max_devices:
-        raise SweepFailure("fixture device-count threshold reached")
+    if count + args.new_devices > args.max_devices:
+        raise SweepFailure("fixture device-count limit exceeded")
 
 
 if __name__ == "__main__":
@@ -180,6 +188,8 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true", help="delete expired fixture resources")
     parser.add_argument("--ttl-hours", type=int, default=6)
     parser.add_argument("--max-devices", type=int, default=6)
+    parser.add_argument("--new-devices", type=int, default=0,
+                        help="include the nodes of an upcoming fixture in the device-count gate")
     args = parser.parse_args()
     try:
         # The reused Tailscale client emits detailed errors on stderr. Provider

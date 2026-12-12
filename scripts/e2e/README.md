@@ -60,7 +60,10 @@ Set a finite, positive monthly amount in `E2E_BUDGET_LIMIT` and its billing
 currency in `E2E_BUDGET_CURRENCY`. After any requested cleanup, the gate
 requires a finite, nonnegative billed total in that currency. It exits
 unsuccessfully on an API failure, when usage reaches the threshold, or when more
-than six tagged nodes exist. A failed hourly check opens or updates the
+than six tagged nodes exist. After deleting expired devices the sweep reads
+the inventory again for that alarm. Before initializing each fixture, the
+runner checks current billing and requires room for its one or three new nodes
+within the same limit. A failed hourly check opens or updates the
 module issue **Hourly e2e sweep failed**. Billing alarms depend on ingestion delay. Retain immutable
 state versions through the bucket's lifecycle policy.
 

@@ -34,17 +34,20 @@ def run_example(args):
     if args.from_version:
         env["TF_VAR_talos_version"] = args.from_version
 
-    def execute(label, argv, *, capture=False, timeout=600):
+    def execute(label, argv, *, capture=False, redacted_errors=False, timeout=600):
         print(f"Starting {label}", flush=True)
         started = time.monotonic()
         result = subprocess.run(argv, cwd=example, env=env, timeout=timeout,
-                                stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdin=subprocess.DEVNULL, stderr=None if redacted_errors else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE if capture else subprocess.DEVNULL, text=True)
         if result.returncode:
             raise RuntimeError(f"{label} exited with status {result.returncode}")
         print(f"Passed {label} ({time.monotonic() - started:.0f}s)", flush=True)
         return result.stdout
 
+    # The sweeper CLI sanitizes SDK errors before writing its public diagnostic.
+    execute("fixture budget and device capacity", [sys.executable, str(ROOT / "scripts/e2e/sweep.py"),
+            "--new-devices", str(EXAMPLES[args.example])], redacted_errors=True)
     with tempfile.TemporaryDirectory() as tmp:
         env.update(TF_DATA_DIR=f"{tmp}/tofu", TALOSCONFIG=f"{tmp}/talosconfig", KUBECONFIG=f"{tmp}/kubeconfig")
         execute("isolated backend init", ["tofu", "init", "-reconfigure", f"-backend-config={backend}",

@@ -46,7 +46,7 @@ class CleanupAuthentication(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {**env, "HOME": home}, clear=True), \
                 patch.object(Session, "send", return_value=response) as send:
             with self.assertRaisesRegex(sweep.SweepFailure, "different project"):
-                sweep.main(SimpleNamespace(ttl_hours=6, apply=True))
+                sweep.main(SimpleNamespace(ttl_hours=6, apply=True, new_devices=0))
         send.assert_called_once()
         request = send.call_args.args[0]
         self.assertEqual((request.method, request.url), ("POST", "https://keystone.invalid/v3/auth/tokens"))
