@@ -29,7 +29,7 @@ variable "plan" {
 }
 
 variable "talos_version" {
-  description = "Talos release for the network boot and disk installer."
+  description = "Talos release for the boot ISO and disk installer."
   type        = string
   default     = "v1.13.5"
 }

@@ -36,7 +36,7 @@ The root takes stable node keys, an API endpoint and a seed control-plane key. A
 | [Single-node bare metal](examples/single-node-baremetal/) | Adopt an existing dedicated server and render its BYOI configuration. |
 | [Single-node Public Cloud](examples/single-node-publiccloud/) | Boot a control plane from a private Glance image. |
 | [Three-control-plane Public Cloud](examples/ha-3cp-publiccloud/) | Bootstrap an etcd quorum on three OpenStack instances. |
-| [Single-node Vultr Cloud Compute](examples/single-node-vultr/) | Boot Talos over iPXE and install through a source-restricted Talos API. The Vultr adapter is available on `main` pending a tagged release. |
+| [Single-node Vultr Cloud Compute](examples/single-node-vultr/) | Boot a Talos ISO and install through a source-restricted Talos API. The Vultr adapter is available on `main` pending a tagged release. |
 
 ## Support and security
 
@@ -125,9 +125,9 @@ No resources.
 | <a name="output_devices"></a> [devices](#output\_devices) | Registered tailnet device IDs and addresses by node with lookups enabled. |
 | <a name="output_identity_ready"></a> [identity\_ready](#output\_identity\_ready) | Cleanup completion handle by node for adapter config injection. |
 | <a name="output_image_urls"></a> [image\_urls](#output\_image\_urls) | Class-keyed Image Factory disk URL for adapters. |
+| <a name="output_installation_media"></a> [installation\_media](#output\_installation\_media) | Image Factory ISO URL and matching on-disk installer image by node class. |
 | <a name="output_kubeconfig"></a> [kubeconfig](#output\_kubeconfig) | Administrative Kubernetes configuration. |
 | <a name="output_machine_configurations"></a> [machine\_configurations](#output\_machine\_configurations) | Rendered machine configurations by node, ready for adapter config injection. |
-| <a name="output_network_boot_assets"></a> [network\_boot\_assets](#output\_network\_boot\_assets) | Image Factory iPXE URL and matching on-disk installer image by node class. |
 | <a name="output_schematic_ids"></a> [schematic\_ids](#output\_schematic\_ids) | Image Factory schematic IDs by class. |
 | <a name="output_talos_health_checked"></a> [talos\_health\_checked](#output\_talos\_health\_checked) | True when the requested provider health check completed. |
 | <a name="output_talosconfig"></a> [talosconfig](#output\_talosconfig) | Talos CLI client configuration with control-plane endpoint fan-out. |

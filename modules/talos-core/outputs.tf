@@ -12,10 +12,10 @@ output "image_urls" {
   value       = { for k, c in data.talos_image_factory_urls.class : k => c.urls.disk_image }
 }
 
-output "network_boot_assets" {
-  description = "Image Factory iPXE URL and matching on-disk installer image by node class."
+output "installation_media" {
+  description = "Image Factory ISO URL and matching on-disk installer image by node class."
   value = { for key, class in data.talos_image_factory_urls.class : key => {
-    pxe_url         = class.urls.pxe
+    iso_url         = class.urls.iso
     installer_image = class.urls.installer
   } }
 }

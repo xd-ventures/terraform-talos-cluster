@@ -4,7 +4,7 @@ Run one schedulable Talos control plane with Cilium in Frankfurt. Its reserved p
 
 ## Plan and install
 
-From this directory, set `VULTR_API_KEY` through your credential manager and `TF_VAR_operator_ipv4` to your public IPv4 without a prefix. The key needs permission to manage Cloud Compute instances, reserved IPs and firewall groups and rules. This OpenTofu example declares zero Tailscale provider instances because its management path uses Vultr IPv4. The example uses local state by default. Keep state, plans and client credentials private. [OpenTofu provider instances](https://opentofu.org/docs/language/providers/configuration/) · [Vultr API access controls](https://docs.vultr.com/platform/api/manage-api-access-control)
+From this directory, set `VULTR_API_KEY` through your credential manager and `TF_VAR_operator_ipv4` to your public IPv4 without a prefix. The key needs permission to manage Cloud Compute instances, private ISOs, reserved IPs and firewall groups and rules. This OpenTofu example declares zero Tailscale provider instances because its management path uses Vultr IPv4. The example uses local state by default. Keep state, plans and client credentials private. [OpenTofu provider instances](https://opentofu.org/docs/language/providers/configuration/) · [Vultr API access controls](https://docs.vultr.com/platform/api/manage-api-access-control)
 
 ```sh
 umask 077
@@ -13,7 +13,7 @@ tofu plan -out=install.tfplan
 tofu apply install.tfplan
 ```
 
-The VM boots Talos using iPXE. The provisioning host sends the first configuration through the firewalled Talos API, including the matching Image Factory installer for `/dev/vda`. Once Talos boots from disk, the core bootstraps etcd and fetches the Kubernetes credentials. The example requires only a Vultr account.
+Vultr imports the native amd64 Talos ISO before starting the VM. The account needs one free private ISO slot. Image Factory serves the ISO directly from `pxe.factory.talos.dev`, which meets Vultr’s requirement for a download without redirects. The provisioning host sends the first configuration through the firewalled Talos API, including the platform-specific Image Factory installer for `/dev/vda`. The installed system uses the Vultr platform for its network metadata. Once Talos boots from disk, the core bootstraps etcd and fetches the Kubernetes credentials. [Vultr ISO requirements](https://docs.vultr.com/how-to-upload-and-use-custom-isos-on-vultr) · [Image Factory download handling](https://github.com/siderolabs/image-factory/blob/main/internal/frontend/http/api/image.go)
 
 ```sh
 client_dir=$(mktemp -d)
@@ -21,15 +21,16 @@ export TALOSCONFIG="$client_dir/talosconfig" KUBECONFIG="$client_dir/kubeconfig"
 tofu output -raw talosconfig > "$TALOSCONFIG"
 tofu output -raw kubeconfig > "$KUBECONFIG"
 talosctl version --short
+kubectl wait --for=create "node/${TF_VAR_cluster_name:-talos-vultr}" --timeout=10m
 kubectl wait --for=condition=Ready nodes --all --timeout=10m
 kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
 ```
 
-The example covers a fresh installation. Changing the boot URL affects the next VM creation. An OS upgrade of an installed node is a separate operation. Replacing this single control plane erases its local cluster data.
+The example covers a fresh installation. The VM keeps its original boot medium when the requested Talos version changes. Upgrade an installed node through the Talos API with the matching Vultr installer image. Replacing this single control plane erases its local cluster data.
 
 ## Teardown
 
-Cloud Compute and the reserved IPv4 accrue separate hourly charges. Destroy the example after the test, then check in Vultr that its instance, reserved IP and firewall group are gone. Use the same state and credentials if an apply stops partway through. [Reserved IP billing](https://docs.vultr.com/support/products/network/reserved-ips/are-reserved-ips-free)
+Cloud Compute and the reserved IPv4 accrue separate hourly charges. Destroy the example after the test, then check in Vultr that its instance, boot ISO, reserved IP and firewall group are gone. Use the same state and credentials if an apply stops partway through. [Reserved IP billing](https://docs.vultr.com/support/products/network/reserved-ips/are-reserved-ips-free)
 
 ```sh
 tofu destroy
@@ -66,6 +67,7 @@ rmdir -- "$client_dir"
 |------|------|
 | [vultr_firewall_group.node](https://registry.terraform.io/providers/vultr/vultr/latest/docs/resources/firewall_group) | resource |
 | [vultr_firewall_rule.management](https://registry.terraform.io/providers/vultr/vultr/latest/docs/resources/firewall_rule) | resource |
+| [vultr_iso_private.talos](https://registry.terraform.io/providers/vultr/vultr/latest/docs/resources/iso_private) | resource |
 
 ## Inputs
 
@@ -76,7 +78,7 @@ rmdir -- "$client_dir"
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes release supported by the selected Talos version. | `string` | `"1.36.2"` | no |
 | <a name="input_plan"></a> [plan](#input\_plan) | Vultr Cloud Compute plan. The default has two vCPUs and 4 GiB RAM. | `string` | `"vc2-2c-4gb"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Vultr region for the example. | `string` | `"fra"` | no |
-| <a name="input_talos_version"></a> [talos\_version](#input\_talos\_version) | Talos release for the network boot and disk installer. | `string` | `"v1.13.5"` | no |
+| <a name="input_talos_version"></a> [talos\_version](#input\_talos\_version) | Talos release for the boot ISO and disk installer. | `string` | `"v1.13.5"` | no |
 
 ## Outputs
 

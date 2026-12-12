@@ -9,7 +9,7 @@ per release (never by direct push).
 
 ## [Unreleased]
 
-- Add a Vultr Cloud Compute adapter and single-node example with iPXE boot, a reserved IPv4 and source-restricted Talos installation. The core exposes the class-specific network boot assets and sensitive Talos client configuration for API-based installation. [#86](https://github.com/xd-ventures/terraform-talos-cluster/issues/86)
+- Add a Vultr Cloud Compute adapter and single-node example with ISO boot, a reserved IPv4 and source-restricted Talos installation. The core exposes the class-specific ISO and installer references and sensitive Talos client configuration for API-based installation. [#86](https://github.com/xd-ventures/terraform-talos-cluster/issues/86)
 
 ### v0.1.1 release candidate
 

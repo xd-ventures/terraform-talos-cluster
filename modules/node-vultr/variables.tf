@@ -25,12 +25,12 @@ variable "firewall_group_id" {
   }
 }
 
-variable "pxe_url" {
-  description = "HTTPS iPXE chain URL for the Vultr Talos platform. Used when creating the VM."
+variable "iso_id" {
+  description = "ID of a private Talos installation ISO uploaded to Vultr. A single ISO can be shared across nodes."
   type        = string
   validation {
-    condition     = can(regex("^https://[^/[:space:]]+/[^[:space:]]+$", var.pxe_url))
-    error_message = "Supply an HTTPS iPXE chain URL."
+    condition     = length(trimspace(var.iso_id)) > 0
+    error_message = "Supply the Vultr installation ISO ID."
   }
 }
 

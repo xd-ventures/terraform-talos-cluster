@@ -12,7 +12,7 @@ run "install_over_talos_api" {
     region                = "fra"
     plan                  = "vc2-2c-4gb"
     firewall_group_id     = "firewall-id"
-    pxe_url               = "https://pxe.factory.talos.dev/pxe/example/v1.13.5/vultr-amd64"
+    iso_id                = "boot-iso"
     machine_configuration = "synthetic-machine-config"
     client_configuration  = { ca_certificate = "ca", client_certificate = "cert", client_key = "key" }
   }
@@ -27,9 +27,9 @@ run "install_over_talos_api" {
   assert {
     condition = vultr_reserved_ip.node.ip_type == "v4" && vultr_reserved_ip.node.region == vultr_instance.node.region && (
       vultr_instance.node.reserved_ip_id == "ip-id" && vultr_instance.node.firewall_group_id == "firewall-id" &&
-      vultr_instance.node.os_id == 159 && vultr_instance.node.ipxe_chain_url == var.pxe_url
+      vultr_instance.node.iso_id == var.iso_id
     )
-    error_message = "Boot the custom OS from iPXE behind the requested firewall, with the reserved IPv4 as the primary address."
+    error_message = "Boot the VM from the private installation ISO behind the requested firewall, with the reserved IPv4 as the primary address."
   }
   assert {
     condition = try(length(vultr_instance.node.user_data), 0) == 0 && (

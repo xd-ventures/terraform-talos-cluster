@@ -10,6 +10,17 @@ provider "tailscale" {
   for_each = {}
 }
 
+resource "vultr_iso_private" "talos" {
+  # Vultr rejects redirected downloads. Image Factory streams the same ISO from its PXE host.
+  url = replace(module.cluster.installation_media["vultr"].iso_url, "https://factory.talos.dev/", "https://pxe.factory.talos.dev/")
+
+  lifecycle {
+    # Keep the original boot medium. Deleting a mounted Vultr ISO can detach
+    # it from an existing VM during an otherwise in-place configuration change.
+    ignore_changes = [url]
+  }
+}
+
 resource "vultr_firewall_group" "node" {
   description = var.cluster_name
 }
@@ -35,7 +46,7 @@ module "node" {
   region                = var.region
   plan                  = var.plan
   firewall_group_id     = vultr_firewall_group.node.id
-  pxe_url               = module.cluster.network_boot_assets["vultr"].pxe_url
+  iso_id                = vultr_iso_private.talos.id
   machine_configuration = module.cluster.machine_configurations["seed"]
   client_configuration  = module.cluster.client_configuration
   depends_on            = [vultr_firewall_rule.management]
@@ -64,7 +75,7 @@ module "cluster" {
       config_patches = [yamlencode({
         machine = { install = {
           disk  = "/dev/vda"
-          image = module.cluster.network_boot_assets["vultr"].installer_image
+          image = module.cluster.installation_media["vultr"].installer_image
         } }
       })]
     }

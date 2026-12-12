@@ -12,9 +12,9 @@ output "image_urls" {
   value       = module.core.image_urls
 }
 
-output "network_boot_assets" {
-  description = "Image Factory iPXE URL and matching on-disk installer image by node class."
-  value       = module.core.network_boot_assets
+output "installation_media" {
+  description = "Image Factory ISO URL and matching on-disk installer image by node class."
+  value       = module.core.installation_media
 }
 
 output "client_configuration" {
