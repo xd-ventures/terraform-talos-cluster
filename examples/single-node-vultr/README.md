@@ -34,6 +34,11 @@ Cloud Compute and the reserved IPv4 accrue separate hourly charges. Destroy the 
 
 ```sh
 tofu destroy
+```
+
+Vultr can acknowledge VM deletion while the reserved IPv4 still shows the VM as its owner. If `tofu destroy` reports “The server must be closed to detach this IP”, wait for the instance association to clear in Vultr and repeat `tofu destroy` from the same directory. The state retains the resources that still need deletion. [Provider deletion behavior](https://github.com/vultr/terraform-provider-vultr/blob/v2.34.0/vultr/resource_vultr_reserved_ip.go)
+
+```sh
 rm -f -- install.tfplan "$TALOSCONFIG" "$KUBECONFIG"
 rmdir -- "$client_dir"
 ```

@@ -8,6 +8,8 @@ The reserved `public_ip` is available before the VM exists. Use it for the clust
 
 After installation the core applies configuration edits. Changing the boot ISO leaves an existing boot disk in place. A replacement VM boots from the supplied ISO and installs the image named in its machine configuration. Replacing the only control plane loses its local etcd data. For a multi-node deployment, the caller also supplies reachable peer addresses, a node fabric and its firewall rules.
 
+Vultr releases the primary IPv4 association asynchronously after VM deletion. If it is still attached during a destroy, repeat the destroy with the same state after the association clears. [Tested teardown procedure](../../examples/single-node-vultr/#teardown)
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
