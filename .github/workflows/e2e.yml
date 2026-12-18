@@ -184,7 +184,7 @@ jobs:
           python3 scripts/e2e/sweep.py
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: 'v1.13.11'
+          tofu_version: 'v1.13.12'
           tofu_wrapper: false
       - name: Join e2e tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
