@@ -9,7 +9,7 @@ RUN git init && git fetch --depth 1 https://github.com/etcd-io/etcd.git e838ef11
 RUN CGO_ENABLED=0 go build -o /out/benchmark ./tools/benchmark
 RUN cd etcdctl && CGO_ENABLED=0 go build -o /out/etcdctl .
 
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS network-tools
+FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS network-tools
 RUN apk add --no-cache bash curl fio iperf3 iproute2 iproute2-tc iputils util-linux
 
 FROM network-tools AS kubespan-observer
