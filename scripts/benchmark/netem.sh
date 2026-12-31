@@ -12,7 +12,11 @@ exec 9>"$state.lock"
 flock -x 9
 
 cleanup() {
-  if [[ -f "$state" ]] && tc qdisc show dev "$iface" | grep -q '^qdisc netem 7b1: root'; then
+  [[ -f "$state" ]] || return 0
+  # Keep the watchdog armed if tc fails, even after printing a partial listing.
+  local qdiscs
+  qdiscs=$(tc qdisc show dev "$iface") || return 1
+  if grep -q '^qdisc netem 7b1: root' <<< "$qdiscs"; then
     tc qdisc del dev "$iface" root handle 7b1:
   fi
   rm -f "$state"
